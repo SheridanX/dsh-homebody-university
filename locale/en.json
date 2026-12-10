@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Homebody University",
+    "description": "Installs as “Homebody University” in the left sidebar. Placement assessment, daily lesson plans, instant homework grading, and mastery tracking. Includes student profiles, a course catalog, calendar, book import, and English listening and speaking practice. Records are stored locally and can be exported. Books support TXT/MD/DOCX/EPUB; PDF extraction is not available. Real-time voice dialogue is not implemented; speaking uses system speech recognition or recorded self-check.",
+    "detail": "docs/DETAIL.en.md"
+  }
+}

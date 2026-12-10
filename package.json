@@ -1,0 +1,64 @@
+{
+  "name": "@local/dsh-homebody-university",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "家里蹲大学（0.1.0 早期预览）：按学生水平生成课程、每日学习、作业评估、薄弱点强化、学习档案、日历与本地神经语音。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "tts.js",
+    "tts_server.py",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs/*.md",
+    "icon.svg",
+    "README.md",
+    "docs/preview.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/engine.test.mjs tests/host.test.mjs",
+    "dev": "node tests/preview-server.mjs",
+    "dev:host": "node tests/preview-host-server.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "license": "MIT",
+  "author": "Jay",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "learning",
+    "education",
+    "tts",
+    "kokoro",
+    "react"
+  ]
+}

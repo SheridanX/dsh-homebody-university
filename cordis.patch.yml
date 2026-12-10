@@ -1,0 +1,3 @@
+- insert:
+    - id: homebody-university
+      name: '@local/dsh-homebody-university'

@@ -1,0 +1,23 @@
+node_modules/
+build/
+client.js
+*.tgz
+
+# local runtime data, models and secrets
+.env
+.env.*
+tts/
+coverage/
+*.log
+*.pid
+
+# generated test artifacts
+tests/*.png
+tests/*.wav
+tests/tmp/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
