@@ -91,11 +91,17 @@ export function levelLabel(subjectId, index) {
   return levels[clamp(index, 0, levels.length - 1)]?.name || '入门'
 }
 
+function normalizePlacementQuestion(question) {
+  const type = question.type || (Array.isArray(question.options) ? 'mcq' : 'note')
+  return { ...question, type, section: question.section || 'grammar' }
+}
+
 export function getPlacementQuestions(subjectId, trackIds = []) {
   const subject = getSubject(subjectId)
-  if (typeof subject.buildPlacement === 'function') return subject.buildPlacement(trackIds)
-  const bank = trackIds.length && subject.placementByTrack?.[trackIds[0]]
-  return (bank || subject.placement).slice(0, 8)
+  const questions = typeof subject.buildPlacement === 'function'
+    ? subject.buildPlacement(trackIds)
+    : (trackIds.length && subject.placementByTrack?.[trackIds[0]]) || subject.placement
+  return questions.slice(0, 8).map(normalizePlacementQuestion)
 }
 
 function writingScore(question, value) {

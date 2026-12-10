@@ -1,6 +1,6 @@
 # 家里蹲大学 · Homebody University
 
-> **0.1.0 早期预览版**：目前适合本地试用和持续开发，数据格式与插件接口仍可能调整，不建议作为生产系统依赖。
+> **0.1.1 早期预览版**：目前适合本地试用和持续开发，数据格式与插件接口仍可能调整，不建议作为生产系统依赖。
 
 一个 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）插件，用一条闭环管理长期学习。当前开放 **英语、数学、编程** 三个板块。
 
@@ -99,7 +99,7 @@ locale/               插件界面文案
 
 ## 托管到 GitHub
 
-本地 Git 仓库已经初始化，默认分支为 `main`，并打好了 `v0.1.0` 标签。第一次推送到 GitHub：
+本地 Git 仓库已经初始化，默认分支为 `main`，并打好了 `v0.1.1` 标签。第一次推送到 GitHub：
 
 1. 在 GitHub 新建一个空仓库（不要勾选 README / .gitignore / License）。
 2. 在仓库目录执行（如果已经在本地仓库目录，跳过 `cd`）：
@@ -108,7 +108,7 @@ locale/               插件界面文案
 cd dsh-homebody-university
 git remote add origin https://github.com/SheridanX/dsh-homebody-university.git
 git push -u origin main
-git push origin v0.1.0
+git push origin v0.1.1
 ```
 
 也可以使用现成脚本：
@@ -117,7 +117,7 @@ git push origin v0.1.0
 .\scripts\publish-github.ps1 -RepoUrl https://github.com/SheridanX/dsh-homebody-university.git
 ```
 
-推送 `v0.1.0` 后，`.github/workflows/release.yml` 会自动运行测试、打包并创建 GitHub Release；CI 会在每次 push / PR 时运行。
+推送 `v0.1.1` 后，`.github/workflows/release.yml` 会自动运行测试、打包并创建 GitHub Release；CI 会在每次 push / PR 时运行。
 
 ## 升级与发布
 

@@ -97,6 +97,8 @@ test('only English, math, and programming are selectable and tracks shape the te
   const c = getPlacementQuestions('programming', ['c'])
   const cpp = getPlacementQuestions('programming', ['cpp'])
   assert.notEqual(c[0].id, cpp[0].id)
+  assert.ok(c.every(question => question.type === 'mcq' && question.options.length > 0))
+  assert.ok(cpp.every(question => question.type === 'mcq' && question.options.length > 0))
   const course = createCourse({ studentId: 's1', subjectId: 'programming', trackIds: ['c'], level: 1, settings: { weekdays: [1, 3, 5], startDate: '2026-12-10' } })
   assert.match(course.course.title, /C/)
   assert.ok(course.course.modules.every(module => /C 语言|指针/.test(module.title)))

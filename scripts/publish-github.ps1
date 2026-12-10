@@ -9,8 +9,8 @@ try {
   if (git remote get-url origin 2>$null) { git remote remove origin | Out-Null }
   git remote add origin $RepoUrl
   git push -u origin main
-  git push origin v0.1.0
-  Write-Host "Pushed main and v0.1.0. GitHub Actions will run CI and create the release."
+  git push origin v0.1.1
+  Write-Host "Pushed main and v0.1.1. GitHub Actions will run CI and create the release."
 } finally {
   Pop-Location
 }

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-10
+
+### Fixed
+- Programming and math placement banks now receive the missing `type: 'mcq'`
+  field, so C/C++/Python/math self-tests render and accept answers again.
+- English placement no longer carries an unanswerable multi-track note in the
+  answerable list; completing all eight sections enables the next step.
+
 ## [0.1.0] - 2026-12-10
 
 Early preview. The product is usable for local testing, but data formats and
