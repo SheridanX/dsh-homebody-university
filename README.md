@@ -45,7 +45,7 @@
 要求 Node.js 20+。
 
 ```bash
-git clone https://github.com/<your-name>/dsh-homebody-university.git
+git clone https://github.com/SheridanX/dsh-homebody-university.git
 cd dsh-homebody-university
 npm ci
 npm test
@@ -106,7 +106,7 @@ locale/               插件界面文案
 
 ```powershell
 cd dsh-homebody-university
-git remote add origin https://github.com/<your-name>/dsh-homebody-university.git
+git remote add origin https://github.com/SheridanX/dsh-homebody-university.git
 git push -u origin main
 git push origin v0.1.0
 ```
@@ -114,7 +114,7 @@ git push origin v0.1.0
 也可以使用现成脚本：
 
 ```powershell
-.\scripts\publish-github.ps1 -RepoUrl https://github.com/<your-name>/dsh-homebody-university.git
+.\scripts\publish-github.ps1 -RepoUrl https://github.com/SheridanX/dsh-homebody-university.git
 ```
 
 推送 `v0.1.0` 后，`.github/workflows/release.yml` 会自动运行测试、打包并创建 GitHub Release；CI 会在每次 push / PR 时运行。

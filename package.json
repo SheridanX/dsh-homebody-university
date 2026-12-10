@@ -60,5 +60,13 @@
     "tts",
     "kokoro",
     "react"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SheridanX/dsh-homebody-university.git"
+  },
+  "homepage": "https://github.com/SheridanX/dsh-homebody-university#readme",
+  "bugs": {
+    "url": "https://github.com/SheridanX/dsh-homebody-university/issues"
+  }
 }

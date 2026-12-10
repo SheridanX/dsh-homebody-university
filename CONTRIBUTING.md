@@ -7,7 +7,7 @@ Thanks for helping improve Homebody University.
 Requirements: Node.js 20+ and npm.
 
 ```bash
-git clone https://github.com/<your-name>/dsh-homebody-university.git
+git clone https://github.com/SheridanX/dsh-homebody-university.git
 cd dsh-homebody-university
 npm ci
 npm test
