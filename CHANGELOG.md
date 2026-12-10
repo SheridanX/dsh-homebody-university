@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-10
+
+### Added
+- Clicking the “家里蹲大学 / Homebody University” brand opens a plugin info
+  dialog with client version, host version, build time/commit, storage mode,
+  data directory, TTS status and a copy-diagnostics action.
+- The host exposes `/version` and includes `pluginVersion` in `/health`;
+  the client build injects its own version and build time.
+
+### Fixed
+- Programming/math placement questions are normalized to `mcq`, so C/C++,
+  Python and math self-tests render answerable options.
+- English multi-track placement no longer includes an unanswerable note in the
+  answerable list; completing all eight sections unlocks the next step.
+
 ## [0.1.1] - 2026-12-10
 
 ### Fixed

@@ -6,7 +6,7 @@
  * discovery and book text extraction. The browser half never writes the DSH
  * profile; it only talks to this service.
  */
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { inflateRawSync } from 'node:zlib'
@@ -22,6 +22,12 @@ const MAX_BOOK_BYTES = 24 * 1024 * 1024
 const MAX_FETCH_BYTES = 1_500_000
 const PUBLIC_USER_AGENT = 'Homebody-University/2.0 (+local DSH plugin)'
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
+const API_VERSION = 1
+const STARTED_AT = new Date().toISOString()
+const PLUGIN_VERSION = (() => {
+  try { return JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8')).version || 'unknown' }
+  catch { return 'unknown' }
+})()
 
 /** Resolve the durable database directory without touching the DSH profile. */
 function databaseRoot() {
@@ -608,13 +614,31 @@ async function handleApi(req, res, store, web, tts) {
   if (route === null) { jsonResponse(res, 404, { ok: false, error: 'not found' }); return }
   const method = (req.method || 'GET').toUpperCase()
 
+  if (route === '/version' && method === 'GET') {
+    jsonResponse(res, 200, {
+      ok: true,
+      mode: 'host',
+      product: 'dsh-homebody-university',
+      pluginVersion: PLUGIN_VERSION,
+      apiVersion: API_VERSION,
+      routePrefix: ROUTE_PREFIX,
+      startedAt: STARTED_AT,
+      root: store.root,
+    })
+    return
+  }
+
   if (route === '/health' && method === 'GET') {
     const state = await store.readState()
     jsonResponse(res, 200, {
       ok: true,
       mode: 'host',
       product: 'dsh-homebody-university',
-      version: 1,
+      version: API_VERSION,
+      apiVersion: API_VERSION,
+      pluginVersion: PLUGIN_VERSION,
+      routePrefix: ROUTE_PREFIX,
+      startedAt: STARTED_AT,
       root: store.root,
       hasState: state.state !== null,
       updatedAt: state.updatedAt,

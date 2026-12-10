@@ -14,6 +14,8 @@ import { BooksView } from './BooksView.jsx'
 import { SettingsView } from './SettingsView.jsx'
 import { LessonView } from './LessonView.jsx'
 import { PlanWizard } from './PlanWizard.jsx'
+import { AboutDialog } from './AboutDialog.jsx'
+import { CLIENT_VERSION } from './version.js'
 
 const AppContext = createContext(null)
 export function useApp() {
@@ -76,6 +78,7 @@ export function App({ t, lang = 'zh' }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
   const [studentMenuOpen, setStudentMenuOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
   const studentMenuRef = useRef(null)
   const stateRef = useRef(null)
 
@@ -423,9 +426,9 @@ export function App({ t, lang = 'zh' }) {
           <button type="button" className="lc-mobile-nav-btn" aria-label="打开导航" onClick={() => setNavOpen(value => !value)}>
             <Icon name="list" size={20} />
           </button>
-          <button type="button" className="lc-brand" onClick={() => navigate('today')}>
+          <button type="button" className="lc-brand" onClick={() => setAboutOpen(true)} title="查看插件版本和安装信息" aria-label="查看插件信息">
             <span className="lc-brand-mark"><Icon name="book" size={22} /></span>
-            <span className="lc-brand-copy"><strong>家里蹲大学</strong><small>Homebody University</small></span>
+            <span className="lc-brand-copy"><strong>家里蹲大学</strong><small>Homebody University · v{CLIENT_VERSION}</small></span>
           </button>
           <div className="lc-search-wrap">
             <Icon name="search" size={17} />
@@ -545,6 +548,7 @@ export function App({ t, lang = 'zh' }) {
         {wizard?.mode === 'student' ? (
           <StudentDialog onClose={() => setWizard(null)} onCreate={(input) => { addStudent(input); setWizard(null) }} />
         ) : null}
+        <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
         <Toast toast={toast} onClose={() => setToast(null)} />
       </div>
     </AppContext.Provider>

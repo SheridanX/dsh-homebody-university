@@ -5,6 +5,7 @@
  */
 
 import { detectBookChapters } from '../engine.js'
+import { BUILD_COMMIT, BUILD_TIME, CLIENT_VERSION } from './version.js'
 
 function appFetch(input, init) {
   const transport = globalThis.__DSH_TRANSPORT__
@@ -253,6 +254,26 @@ export function createPersistence() {
     return { title: name.replace(/\.[^.]+$/, ''), format: 'text', chars: clean.length, chapters, text: clean }
   }
 
+  async function getPluginInfo() {
+    const info = {
+      mode,
+      clientVersion: CLIENT_VERSION,
+      buildTime: BUILD_TIME,
+      buildCommit: BUILD_COMMIT,
+      state: mode === 'host' ? 'host' : 'local',
+      api: API,
+    }
+    if (mode === 'host') {
+      try {
+        const host = await api('/version')
+        return { ...info, host }
+      } catch (error) {
+        return { ...info, hostError: error instanceof Error ? error.message : String(error) }
+      }
+    }
+    return info
+  }
+
   async function ttsStatus() {
     if (mode !== 'host') return { available: false, reason: '浏览器存储模式没有本地语音服务' }
     try { return await api('/tts/status') } catch (error) { return { available: false, error: error instanceof Error ? error.message : String(error) } }
@@ -302,5 +323,5 @@ export function createPersistence() {
   function getMode() { return mode }
   function getLastError() { return lastError }
 
-  return { probe, load, saveState, saveBook, getBook, deleteBook, exportAll, importAll, extractBookFile, fetchSyllabus, fetchUrl, ttsStatus, ttsUrl, getMode, getLastError }
+  return { probe, load, saveState, saveBook, getBook, deleteBook, exportAll, importAll, extractBookFile, fetchSyllabus, fetchUrl, ttsStatus, ttsUrl, getPluginInfo, getMode, getLastError }
 }
