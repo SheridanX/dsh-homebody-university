@@ -22,7 +22,7 @@ jobs:
       - name: Package plugin
         run: npm pack
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: '*.tgz'
           generate_release_notes: true
