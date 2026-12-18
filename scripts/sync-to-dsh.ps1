@@ -16,17 +16,17 @@ if (-not (Test-Path $Destination)) {
 Push-Location $repo
 try {
   npm run build
-  $files = @('client.js', 'index.js', 'tts.js', 'tts_server.py', 'package.json', 'README.md', 'cordis.patch.yml', 'icon.svg')
+  $files = @('client.js', 'index.js', 'tts.js', 'tts_server.py', 'package.json', 'README.md', 'LICENSE', 'cordis.patch.yml', 'icon.svg')
   foreach ($file in $files) {
     $source = Join-Path $repo $file
     if (Test-Path $source) { Copy-Item -LiteralPath $source -Destination $Destination -Force }
   }
-  foreach ($dir in @('locale', 'docs')) {
+  foreach ($dir in @('locale', 'docs', 'src')) {
     $source = Join-Path $repo $dir
     if (Test-Path $source) { Copy-Item -LiteralPath $source -Destination $Destination -Recurse -Force }
   }
   Write-Host "Synced to $Destination"
-  Write-Host "Reload the DSH window (Ctrl+R) to pick up the new client bundle."
+  Write-Host "Reload the DSH window (Ctrl+R) for the new client bundle. A Host change (index.js / tts.js / src/host) needs a full DSH restart."
 } finally {
   Pop-Location
 }
