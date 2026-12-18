@@ -1,6 +1,6 @@
 # 家里蹲大学 · Homebody University
 
-> **0.6.0**：英语、数学、编程都支持 AI 对话式测评——先写一句背景、聊几句摸底，再按**等级标准和主题轮换**现场出题评分，最后按短板生成课程大纲。零基础从字母发音 / 数与运算 / 第一行代码起步；C++ 按主题覆盖指针内存、类与权限、STL、模板、并发、IO，外加一个从你的背景推断的领域主题（Qt、游戏、服务端、嵌入式等，不是写死的）。另有本机神经语音（Supertonic 3 / Kokoro，可在设置里下载更换）、口语麦克风作答、代码语法高亮、「学习计划」「课程大纲」页面。仍属本地预览版本。
+> **0.6.1**：英语、数学、编程都支持 AI 对话式测评——先写一句背景、聊几句摸底，再按**等级标准和主题轮换**现场出题评分，最后按短板生成课程大纲。零基础从字母发音 / 数与运算 / 第一行代码起步；C++ 按主题覆盖指针内存、类与权限、STL、模板、并发、IO，外加一个从你的背景推断的领域主题（Qt、游戏、服务端、嵌入式等，不是写死的）。另有本机神经语音（Supertonic 3 / Kokoro，可在设置里下载更换）、口语麦克风作答、代码语法高亮、「学习计划」「课程大纲」页面。仍属本地预览版本。
 
 一个 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）插件，用一条闭环管理长期学习。当前开放 **英语、数学、编程** 三个板块。
 
@@ -103,7 +103,7 @@ locale/               插件界面文案
 
 ## 托管到 GitHub
 
-本地 Git 仓库已经初始化，默认分支为 `main`，并打好了 `v0.1.2` 标签。第一次推送到 GitHub：
+本地 Git 仓库已经初始化，默认分支为 `main`，并打好了 `v0.6.1` 标签。第一次推送到 GitHub：
 
 1. 在 GitHub 新建一个空仓库（不要勾选 README / .gitignore / License）。
 2. 在仓库目录执行（如果已经在本地仓库目录，跳过 `cd`）：
@@ -112,7 +112,7 @@ locale/               插件界面文案
 cd dsh-homebody-university
 git remote add origin https://github.com/SheridanX/dsh-homebody-university.git
 git push -u origin main
-git push origin v0.1.2
+git push origin v0.6.1
 ```
 
 也可以使用现成脚本：
@@ -121,7 +121,7 @@ git push origin v0.1.2
 .\scripts\publish-github.ps1 -RepoUrl https://github.com/SheridanX/dsh-homebody-university.git
 ```
 
-推送 `v0.1.2` 后，`.github/workflows/release.yml` 会自动运行测试、打包并创建 GitHub Release；CI 会在每次 push / PR 时运行。
+推送 `v0.6.1` 后，`.github/workflows/release.yml` 会自动运行测试、打包并创建 GitHub Release；CI 会在每次 push / PR 时运行。
 
 ## 升级与发布
 

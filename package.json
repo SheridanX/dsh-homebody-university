@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-homebody-university",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
-  "description": "家里蹲大学（0.6.0）：带等级标准与主题覆盖的自适应测评（英语/数学/编程），支持背景档案、C++/C/Python 主题轮换、逐题评分与复核，以及按短板生成课程大纲。",
+  "description": "家里蹲大学（0.6.1）：带等级标准与主题覆盖的自适应测评（英语/数学/编程），支持背景档案、C++/C/Python 主题轮换、逐题评分与复核，以及按短板生成课程大纲。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -21,7 +21,8 @@
     "docs/*.md",
     "icon.svg",
     "README.md",
-    "docs/preview.svg"
+    "docs/preview.svg",
+    "src/data/rubrics.js"
   ],
   "dsh": {
     "bundle": {

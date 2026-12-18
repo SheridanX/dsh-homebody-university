@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-18
+
+### Fixed
+- Include `src/data/rubrics.js` in the published package. The host assessment
+  module imports it at runtime; without it the installed plugin failed to load
+  with `ERR_MODULE_NOT_FOUND`.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added
