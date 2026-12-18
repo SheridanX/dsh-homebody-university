@@ -511,7 +511,7 @@ function QuizPanel({ lesson, answers, setAnswers, submitted, result, remediation
           return (
             <QuestionCard key={question.id} question={question} index={index} value={answers[question.id]}
               onChange={(value) => setAnswers(prev => ({ ...prev, [question.id]: value }))}
-              submitted={submitted} detail={detail} />
+              submitted={submitted} detail={detail} codeSubject={codeSubject} />
           )
         })}
       </div>
@@ -534,7 +534,7 @@ function QuizPanel({ lesson, answers, setAnswers, submitted, result, remediation
   )
 }
 
-function QuestionCard({ question, index, value, onChange, submitted, detail }) {
+function QuestionCard({ question, index, value, onChange, submitted, detail, codeSubject }) {
   const isMcq = question.type === 'mcq'
   return (
     <div className={cx('lc-question', submitted && (detail?.correct ? 'is-correct' : 'is-wrong'))}>
@@ -564,7 +564,18 @@ function QuestionCard({ question, index, value, onChange, submitted, detail }) {
         </div>
       ) : (
         <div className="lc-short-answer">
-          <textarea aria-label={question.prompt} value={value ?? ''} onChange={(event) => onChange(event.target.value)} rows={3} placeholder="用自己的话写下来…" disabled={submitted} />
+          <textarea
+            className={cx(codeSubject && 'is-code')}
+            aria-label={question.prompt}
+            value={value ?? ''}
+            onChange={(event) => onChange(event.target.value)}
+            rows={codeSubject ? 7 : 3}
+            spellCheck={!codeSubject}
+            autoCapitalize={codeSubject ? 'off' : undefined}
+            autoCorrect={codeSubject ? 'off' : undefined}
+            placeholder={codeSubject ? '在这里写代码…（支持换行和缩进）' : '用自己的话写下来…'}
+            disabled={submitted}
+          />
           {submitted ? <div className="lc-short-meta"><span>参考答案</span><p>{question.answer}</p></div> : null}
         </div>
       )}

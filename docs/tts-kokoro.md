@@ -1,44 +1,43 @@
-# Local Kokoro TTS (optional)
+# 语音模型（听力朗读）
 
-The listening player prefers a local **Kokoro-82M** neural voice. If the local
-service is unavailable it falls back to the system Web Speech voice.
+听力练习的朗读默认使用**本机神经语音**，完全离线；没有安装本地模型时才会退回系统语音（较机械）。
 
-- Model: Kokoro-82M, Apache 2.0, ONNX int8, CPU inference
-- Python: kokoro-onnx + soundfile + onnxruntime
-- Model directory: `%USERPROFILE%\.dsh\homebody-university\tts\kokoro-onnx`
-- Virtual environment: `%USERPROFILE%\.dsh\homebody-university\tts\venv`
-- Service: `http://127.0.0.1:18888` (loopback only, text is never uploaded)
+打开「家里蹲大学 → 设置 → 听力语音」即可下载、切换模型和音色，随时可以更换。
 
-## Install
+| 模型 | 参数量 | 许可 | 大小 | 特点 |
+|---|---|---|---|---|
+| **Supertonic 3**（推荐） | 99M | 代码 MIT / 权重 OpenRAIL-M | 约 500 MB（含运行环境） | 44.1kHz、语调自然、CPU 实时，支持 31 种语言 |
+| Kokoro-82M | 82M | Apache-2.0 | 约 300 MB | 轻量、启动快，适合低配机器 |
+| 系统语音 | — | 随系统 | 无需下载 | 零安装兜底，机械感较强 |
 
-```powershell
-$root = "$env:USERPROFILE\.dsh\homebody-university\tts"
-$py = "$env:USERPROFILE\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
-New-Item -ItemType Directory -Force $root | Out-Null
-& $py -m venv "$root\venv"
-& "$root\venv\Scripts\python.exe" -m pip install -U kokoro-onnx soundfile
-New-Item -ItemType Directory -Force "$root\kokoro-onnx" | Out-Null
-curl.exe -L -o "$root\kokoro-onnx\kokoro-v1.0.int8.onnx" "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx"
-curl.exe -L -o "$root\kokoro-onnx\voices-v1.0.bin" "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
+## 自动安装
+
+在设置页点「下载并启用」，或在首次进入插件时按弹窗提示下载。安装过程：
+
+1. 在 `~/.dsh/homebody-university/tts/` 下创建独立 Python 虚拟环境；
+2. `pip install supertonic[serve]`（ONNX Runtime、soundfile 等，约 200 MB）；
+3. 下载模型权重（约 400 MB，由 Hugging Face 提供）；
+4. 预热一次合成，确认可以出声。
+
+安装完成后模型由 Host 在需要时启动，只监听 `127.0.0.1`；朗读文字不会上传。
+
+## 音色
+
+- Supertonic 3：`F1`–`F5`（女声）、`M1`–`M5`（男声）
+- Kokoro-82M：`af_heart`（默认）、`af_bella`、`af_nicole`、`am_michael`、`bf_emma`、`bm_george`
+
+## 手动检查
+
+```bash
+# 查看当前模型与安装状态
+curl -s http://127.0.0.1:<DSH 端口>/homebody-university/api/tts/status
+
+# 试听一句话
+curl -o /tmp/voice.wav "http://127.0.0.1:<DSH 端口>/homebody-university/api/tts?text=Good%20morning&voice=F1"
 ```
 
-## Run
+安装日志与失败原因会显示在设置页；模型文件与虚拟环境都在 `~/.dsh/homebody-university/tts/`，删除该目录即可彻底移除。
 
-```powershell
-& "$root\venv\Scripts\python.exe" -u "<plugin-dir>\tts_server.py" --port 18888 --model "$root\kokoro-onnx\kokoro-v1.0.int8.onnx" --voices "$root\kokoro-onnx\voices-v1.0.bin"
-```
+## 为什么不是更大的模型
 
-The current desktop install starts it at login through
-`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\homebody-tts.vbs`.
-That file contains machine-specific paths and is intentionally not committed.
-
-## Voices
-
-- `af_heart` (default) — US female, natural
-- `af_bella` — US female, brighter
-- `af_nicole` — US female, softer
-- `am_michael` — US male
-- `bf_emma` — UK female
-- `bm_george` — UK male
-
-If the service is down, the UI falls back to system speech and shows the reason.
+Chatterbox、IndexTTS-2、Qwen3-TTS 等模型情感更丰富，但需要 GPU 与数 GB 权重，本机实时朗读会明显变慢；Supertonic 3 是当前在 CPU 上兼顾音质与实时性的最新一代开源模型。如果你有 GPU，可以自行安装并用 `DSH_HOMEBODY_PYTHON` 指向对应环境后接入。

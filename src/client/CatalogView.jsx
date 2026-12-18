@@ -7,7 +7,7 @@ import { courseProgress, currentLesson, getSubject, levelLabel } from '../engine
 const STATUS_LABEL = { completed: '已完成', available: '待学习', locked: '待解锁', needs_review: '待重测', in_progress: '进行中' }
 
 export function CatalogView() {
-  const { state, student, courses, openLesson, navigate, setWizard, route } = useApp()
+  const { t, state, student, courses, openLesson, navigate, setWizard, route } = useApp()
   const [query, setQuery] = useState(route.query || '')
   const [subjectFilter, setSubjectFilter] = useState('all')
   const [expanded, setExpanded] = useState(route.courseId || null)
@@ -83,7 +83,7 @@ export function CatalogView() {
                   <div className="lc-course-identity">
                     <span className="lc-course-icon"><SubjectGlyph subjectId={subject.id} size={24} /></span>
                     <div>
-                      <div className="lc-course-meta"><SubjectBadge subject={subject} compact /><Badge tone="neutral">{course.levelLabel}</Badge></div>
+                      <div className="lc-course-meta"><SubjectBadge subject={subject} compact /><Badge tone="neutral">{course.levelLabel}</Badge>{course.starter ? <Badge tone="amber">{t('starterBadge')}</Badge> : null}</div>
                       <h2>{course.title}</h2>
                       <p>{course.goal || course.summary}</p>
                     </div>
@@ -132,6 +132,18 @@ export function CatalogView() {
                         </div>
                       </div>
                     ))}
+                    {course.source === 'ai' && course.placement ? (
+                      <div className="lc-course-sources">
+                        <span className="lc-subhead">AI 测评结论 · {course.placement.overall || course.levelLabel}</span>
+                        {course.placement.summary ? <div className="lc-source-line">{course.placement.summary}</div> : null}
+                        {Array.isArray(course.placement.gaps) && course.placement.gaps.length
+                          ? <div className="lc-source-line"><Icon name="target" size={13} /> 薄弱点：{course.placement.gaps.join('、')}</div>
+                          : null}
+                        {Array.isArray(course.aiOutline?.principles) && course.aiOutline.principles.length
+                          ? <div className="lc-source-line"><Icon name="spark" size={13} /> 学习建议：{course.aiOutline.principles.join('、')}</div>
+                          : null}
+                      </div>
+                    ) : null}
                     {course.sources?.length ? (
                       <div className="lc-course-sources">
                         <span className="lc-subhead">参考大纲</span>

@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-homebody-university",
-  "version": "0.1.2",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
-  "description": "家里蹲大学（0.1.2 早期预览）：按学生水平生成课程、每日学习、作业评估、薄弱点强化、学习档案、日历与本地神经语音。",
+  "description": "家里蹲大学（0.6.0）：带等级标准与主题覆盖的自适应测评（英语/数学/编程），支持背景档案、C++/C/Python 主题轮换、逐题评分与复核，以及按短板生成课程大纲。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -16,6 +16,7 @@
     "tts_server.py",
     "client.js",
     "cordis.patch.yml",
+    "src/host/*.js",
     "locale/*.json",
     "docs/*.md",
     "icon.svg",
@@ -37,7 +38,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/engine.test.mjs tests/host.test.mjs",
+    "test": "node --test tests/engine.test.mjs tests/host.test.mjs tests/assessment.test.mjs tests/session-resume.test.mjs",
     "dev": "node tests/preview-server.mjs",
     "dev:host": "node tests/preview-host-server.mjs",
     "prepack": "npm run build"

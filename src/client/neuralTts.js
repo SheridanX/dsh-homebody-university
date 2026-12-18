@@ -17,6 +17,9 @@ const DIRECT_VOICES = [
 ]
 let statusPromise = null
 let directBase = ''
+// Only one Kokoro audio element may sound at a time, even when a caller
+// constructs playback directly instead of going through playback.js.
+let activeAudio = null
 
 export function resetNeuralTtsStatus() {
   statusPromise = null
@@ -64,20 +67,32 @@ function makeUrl(persistence, spoken, options = {}) {
 export async function playNeural(persistence, spoken, options = {}) {
   const status = await neuralTtsStatus(persistence)
   if (!status.available) return null
+  // Never let a slow first click stack a second voice on top of the first.
+  stopNeural(activeAudio)
+  activeAudio = null
   const audio = new Audio(makeUrl(persistence, spoken, options))
   audio.preload = 'auto'
-  audio.onended = () => options.onEnd?.()
-  audio.onerror = () => options.onError?.(new Error('本地 Kokoro 音频加载失败'))
+  audio.onended = () => {
+    if (activeAudio === audio) activeAudio = null
+    options.onEnd?.()
+  }
+  audio.onerror = () => {
+    if (activeAudio === audio) activeAudio = null
+    options.onError?.(new Error('本地 Kokoro 音频加载失败'))
+  }
   try {
     await audio.play()
   } catch (error) {
+    stopNeural(audio)
     options.onError?.(error instanceof Error ? error : new Error(String(error)))
     return null
   }
+  activeAudio = audio
   return audio
 }
 
 export function stopNeural(audio) {
+  if (audio && activeAudio === audio) activeAudio = null
   if (!audio) return
   try { audio.pause() } catch { /* noop */ }
   try { audio.removeAttribute('src'); audio.load() } catch { /* noop */ }

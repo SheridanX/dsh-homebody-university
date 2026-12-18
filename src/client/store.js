@@ -86,6 +86,36 @@ async function api(path, options = {}) {
   return payload
 }
 
+function parsePayloadError(raw) {
+  if (!raw) return ''
+  try {
+    const payload = JSON.parse(raw)
+    if (payload && typeof payload === 'object') {
+      if (typeof payload.error === 'string' && payload.error) return payload.error
+      if (typeof payload.message === 'string' && payload.message) return payload.message
+    }
+  } catch { /* not JSON */ }
+  return ''
+}
+
+/** Parse one SSE block (`event:` / `data:` lines) into a JSON payload. */
+function parseSseBlock(block) {
+  let event = 'message'
+  const dataLines = []
+  for (const line of String(block).split('\n')) {
+    if (!line || line.startsWith(':')) continue
+    const colon = line.indexOf(':')
+    const field = colon < 0 ? line : line.slice(0, colon)
+    let value = colon < 0 ? '' : line.slice(colon + 1)
+    if (value.startsWith(' ')) value = value.slice(1)
+    if (field === 'event') event = value.trim() || 'message'
+    else if (field === 'data') dataLines.push(value)
+  }
+  if (!dataLines.length) return null
+  const raw = dataLines.join('\n')
+  try { return { event, data: raw ? JSON.parse(raw) : {} } } catch { return { event, data: { text: raw } } }
+}
+
 function summaryOf(book) {
   return {
     id: book.id,
@@ -320,8 +350,239 @@ export function createPersistence() {
     return api('/fetch', { method: 'POST', body: JSON.stringify({ url }) })
   }
 
+  /* ---------------------------------------------------------------------
+   * AI assessment (English). Every call needs the Host HTTP face because the
+   * conversation lives on the Host disk and the model is called server-side.
+   * ------------------------------------------------------------------- */
+  const ASSESSMENT_NEEDS_HOST = 'AI 测评需要 DSH 本地服务与已登录模型。请从 DSH Web 界面打开插件，或改用内置题库测评。'
+
+  function requireHost() {
+    if (mode !== 'host') throw new Error(ASSESSMENT_NEEDS_HOST)
+  }
+
+  async function startAssessment(input = {}) {
+    requireHost()
+    const payload = {
+      subject: input.subject || 'english',
+      tracks: Array.isArray(input.tracks) ? input.tracks : [],
+      goal: input.goal || '',
+      student: input.student || null,
+      level: Number.isFinite(Number(input.level)) ? Number(input.level) : 0,
+      starter: input.starter === true,
+      background: typeof input.background === 'string' ? input.background.trim().slice(0, 600) : '',
+    }
+    return api('/assessment/session', { method: 'POST', body: JSON.stringify(payload) })
+  }
+
+  async function getAssessment(sessionId) {
+    requireHost()
+    if (!sessionId) throw new Error('测评会话不存在，请重新开始测评。')
+    const data = await api('/assessment/session/' + encodeURIComponent(sessionId))
+    return data.session
+  }
+
+  /** Leave the warm-up chat early and enter the test stage. */
+  async function startTest(sessionId) {
+    requireHost()
+    if (!sessionId) throw new Error('测评会话尚未创建，请稍后再试。')
+    const data = await api('/assessment/phase', { method: 'POST', body: JSON.stringify({ sessionId, phase: 'test' }) })
+    if (!data || !data.session) throw new Error('切换到测评阶段失败，请重试。')
+    return data
+  }
+
+  /**
+   * Read one SSE response. `handle(event, data)` runs per frame and `stop()`
+   * ends the read early when the stream is already terminal.
+   */
+  async function readSse(response, handle, stop) {
+    let buffer = ''
+    let rawBody = ''
+    let frameCount = 0
+    const handleBlock = (block) => {
+      const parsed = parseSseBlock(block)
+      if (!parsed) return
+      frameCount += 1
+      handle(parsed.event, parsed.data || {})
+    }
+    const drain = () => {
+      let index
+      while ((index = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, index)
+        buffer = buffer.slice(index + 2)
+        if (block.trim()) handleBlock(block)
+      }
+    }
+    if (response.body && typeof response.body.getReader === 'function') {
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder('utf-8')
+      try {
+        for (;;) {
+          const chunk = await reader.read()
+          if (chunk.done) break
+          const piece = decoder.decode(chunk.value, { stream: true })
+          rawBody += piece
+          buffer += piece.replace(/\r\n/g, '\n')
+          drain()
+          if (typeof stop === 'function' && stop()) {
+            // `done`/`error` is terminal; do not wait for a server that keeps
+            // the connection open after the final event.
+            try { await reader.cancel() } catch { /* noop */ }
+            break
+          }
+        }
+        const tail = decoder.decode()
+        if (tail) { rawBody += tail; buffer += tail.replace(/\r\n/g, '\n'); drain() }
+      } finally {
+        try { reader.releaseLock() } catch { /* noop */ }
+      }
+      if (buffer.trim()) { handleBlock(buffer); buffer = '' }
+    } else {
+      // No readable stream (old/edge carrier): parse the whole response at once.
+      rawBody = await response.text()
+      buffer = String(rawBody || '').replace(/\r\n/g, '\n')
+      drain()
+      if (buffer.trim()) { handleBlock(buffer); buffer = '' }
+    }
+    return { frameCount, rawBody }
+  }
+
+  async function assessmentMessage(sessionId, text, handlers = {}) {
+    requireHost()
+    if (!sessionId) throw new Error('测评会话尚未创建，请稍后再试。')
+    const response = await appFetch(API + '/assessment/message', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify({ sessionId, text: String(text ?? '') }),
+      cache: 'no-store',
+      signal: handlers.signal,
+    })
+    if (!response.ok) {
+      const raw = await response.text().catch(() => '')
+      throw new Error(parsePayloadError(raw) || 'AI 教练暂时没有回应（HTTP ' + response.status + '）')
+    }
+    let donePayload = null
+    let failure = ''
+    const { frameCount, rawBody } = await readSse(response, (event, data) => {
+      if (event === 'meta') handlers.onMeta?.(data)
+      else if (event === 'delta') handlers.onDelta?.(String(data?.text ?? ''), data)
+      else if (event === 'done') { donePayload = data; handlers.onDone?.(donePayload, false) }
+      else if (event === 'error') {
+        failure = (data && (data.message || data.error)) || 'AI 生成失败，请重试。'
+        handlers.onError?.(new Error(failure))
+      }
+    }, () => Boolean(donePayload || failure))
+
+    if (failure) throw new Error(failure)
+    if (!frameCount) {
+      // Defensive fallback: the Host answered a plain JSON body instead of SSE.
+      let payload = null
+      try { payload = rawBody ? JSON.parse(rawBody) : null } catch { payload = null }
+      if (payload && payload.ok !== false && payload.session) {
+        handlers.onDone?.(payload, true)
+        return payload
+      }
+      throw new Error(parsePayloadError(rawBody) || 'AI 教练返回了无法解析的内容，请重试。')
+    }
+    if (!donePayload) throw new Error('AI 教练的连接提前中断了，请重试。')
+    return donePayload
+  }
+
+  /**
+   * Ask the lesson tutor a question. The Host grounds the answer in the lesson
+   * payload, so the browser only sends the visible course text plus the recent
+   * conversation.
+   */
+  async function lessonChat(input, handlers = {}) {
+    requireHost()
+    const response = await appFetch(API + '/lesson/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify({
+        lesson: input.lesson || null,
+        history: Array.isArray(input.history) ? input.history : [],
+        question: String(input.question ?? ''),
+      }),
+      cache: 'no-store',
+      signal: handlers.signal,
+    })
+    if (!response.ok) {
+      const raw = await response.text().catch(() => '')
+      throw new Error(parsePayloadError(raw) || 'AI 助教暂时没有回应（HTTP ' + response.status + '）')
+    }
+    let done = false
+    let failure = ''
+    const { frameCount } = await readSse(response, (event, data) => {
+      if (event === 'delta') handlers.onDelta?.(String(data?.text ?? ''), data)
+      else if (event === 'done') { done = true; handlers.onDone?.(data) }
+      else if (event === 'error') {
+        failure = (data && (data.message || data.error)) || '助教回答失败，请重试。'
+        handlers.onError?.(new Error(failure))
+      }
+    }, () => done || Boolean(failure))
+    if (failure) throw new Error(failure)
+    if (!frameCount) throw new Error('AI 助教返回了无法解析的内容，请重试。')
+    if (!done) throw new Error('AI 助教的连接提前中断了，请重试。')
+    return true
+  }
+
+  async function nextAssessmentItem(sessionId) {
+    requireHost()
+    const data = await api('/assessment/item/next', { method: 'POST', body: JSON.stringify({ sessionId }) })
+    if (!data || !data.item) throw new Error('AI 没有返回题目，请重试。')
+    return data
+  }
+
+  async function answerAssessmentItem(sessionId, itemId, answers) {
+    requireHost()
+    const data = await api('/assessment/item/answer', { method: 'POST', body: JSON.stringify({ sessionId, itemId, answers: answers || {} }) })
+    if (!data || !data.result) throw new Error('AI 没有返回评分结果，请重试。')
+    return data
+  }
+
+  async function appealAssessmentItem(sessionId, itemId, note) {
+    requireHost()
+    if (!sessionId) throw new Error('测评会话不存在，请重新开始测评。')
+    return api('/assessment/item/appeal', { method: 'POST', body: JSON.stringify({ sessionId, itemId, note }) })
+  }
+
+  async function requestVerdict(sessionId) {
+    requireHost()
+    const data = await api('/assessment/verdict', { method: 'POST', body: JSON.stringify({ sessionId }) })
+    if (!data || !data.verdict) throw new Error('AI 没有返回测评报告，请重试。')
+    return data
+  }
+
+  async function requestOutline(sessionId) {
+    requireHost()
+    const data = await api('/assessment/outline', { method: 'POST', body: JSON.stringify({ sessionId }) })
+    if (!data || !data.outline) throw new Error('AI 没有返回课程大纲，请重试。')
+    return data
+  }
+
+  /* Optional local speech recognition (DSH voice-input bundle). */
+  async function sttStatus() {
+    if (mode !== 'host') return { ok: true, available: false, providers: [], selection: null }
+    return api('/stt/status')
+  }
+
+  async function sttPrepare(providerId) {
+    requireHost()
+    return api('/stt/prepare', { method: 'POST', body: JSON.stringify({ providerId: providerId || null }) })
+  }
+
+  async function sttTranscribe(base64, language = 'en') {
+    requireHost()
+    const data = await api('/stt/transcribe', { method: 'POST', body: JSON.stringify({ base64, language }) })
+    if (!data || typeof data.text !== 'string') throw new Error('本地识别没有返回文字，请重试。')
+    return data
+  }
+
   function getMode() { return mode }
   function getLastError() { return lastError }
 
-  return { probe, load, saveState, saveBook, getBook, deleteBook, exportAll, importAll, extractBookFile, fetchSyllabus, fetchUrl, ttsStatus, ttsUrl, getPluginInfo, getMode, getLastError }
+  return {
+    probe, load, saveState, saveBook, getBook, deleteBook, exportAll, importAll, extractBookFile,
+    fetchSyllabus, fetchUrl, ttsStatus, ttsUrl, sttStatus, sttPrepare, sttTranscribe, getPluginInfo, getMode, getLastError,
+    startAssessment, getAssessment, startTest, assessmentMessage, lessonChat, nextAssessmentItem, answerAssessmentItem, appealAssessmentItem, requestVerdict, requestOutline,
+  }
 }

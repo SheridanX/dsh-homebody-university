@@ -76,6 +76,137 @@ export const english = {
   ],
   modules: [
     {
+      id: 'eng-starter', title: '零基础起步', range: [0, 0], required: true,
+      blurb: '先弄懂字母、元音和辅音，再拼出第一组单词和第一句话；不要求长句，也不讲连读。',
+      lessons: [
+        {
+          id: 'eng-starter-1', title: '字母、元音与辅音', goal: '认识 26 个字母，分得清元音字母和辅音字母，不被术语吓住。', minutes: 20,
+          concepts: [
+            { id: 'eng.alphabet', name: '26 个字母', summary: '英语用 26 个字母拼写单词。先认字母名，再学它在单词里的发音；会读字母，就能开始拼读。', example: 'A, B, C … Z' },
+            {
+              id: 'eng.vowel-consonant', name: '元音与辅音（先感受，不背术语）',
+              summary: '发音时气流不受阻挡的是元音，英语里主要是 a/e/i/o/u 的发音；气流被嘴唇、牙齿或舌头挡住的是辅音。中文的「啊、衣、乌」就是元音的感觉，其他多数是辅音。',
+              example: 'cat 里 a 是元音，c 和 t 是辅音。',
+              check: {
+                prompt: '下面哪个是元音字母？',
+                options: ['b', 'e', 'k', 't'],
+                answer: 1,
+                explanation: 'a、e、i、o、u 是元音字母，其余是辅音字母。',
+              },
+            },
+          ],
+          vocab: [v('vowel', '元音', '/ˈvaʊəl/'), v('consonant', '辅音', '/ˈkɑːnsənənt/'), v('letter', '字母', '/ˈletər/')],
+          listening: {
+            script: 'Listen and repeat. A, E, I, O, U. These are vowels. C, T, M, S. These are consonants.',
+            tip: '先听字母，再跟读；不用急着读单词。',
+            questions: [
+              { prompt: 'Which letters are vowels?', options: ['A, E, I, O, U', 'B, C, D, F, G', 'M, N, S, T', 'All letters'], answer: 0, explanation: '英语的元音字母是 a、e、i、o、u。' },
+            ],
+          },
+          speaking: {
+            prompt: '读出这三个字母：A、E、O。慢慢读，中间可以停。',
+            target: 'A. E. O.',
+            tips: ['每个字母之间停半秒', '不用管音标符号，先读出来'],
+          },
+        },
+        {
+          id: 'eng-starter-2', title: '拼出第一组单词', goal: '把字母音连起来读简单单词（cat、map、sun）。', minutes: 20,
+          concepts: [
+            {
+              id: 'eng.blend', name: '拼读：把音连起来',
+              summary: '一个辅音 + 一个元音 + 一个辅音，就能拼出最简单的英语单词：c-a-t → cat。先慢慢分开读，再连起来。',
+              example: 'c-a-t → cat；m-a-p → map',
+              check: {
+                prompt: 'c-a-t 拼出来是哪个词？',
+                options: ['cat', 'cut', 'map', 'sun'],
+                answer: 0,
+                explanation: 'c + a + t 连起来是 cat。',
+              },
+            },
+            {
+              id: 'eng.syllable', name: '音节：一个元音一个音节',
+              summary: '单词里有几个元音发音，通常就有几个音节。cat 是一个音节，water 是两个音节。',
+              example: 'cat（1 个）· water（2 个）· banana（3 个）',
+            },
+          ],
+          vocab: [v('cat', '猫', '/kæt/'), v('map', '地图', '/mæp/'), v('sun', '太阳', '/sʌn/'), v('water', '水', '/ˈwɔːtər/')],
+          listening: {
+            script: 'Listen: cat. C - A - T. Cat. Now map. M - A - P. Map.',
+            tip: '听到一个词，先想它是哪几个音。',
+            questions: [
+              { prompt: 'Which word is spelled c-a-t?', options: ['cat', 'map', 'sun', 'cut'], answer: 0, explanation: 'c-a-t 拼成 cat。' },
+            ],
+          },
+          speaking: {
+            prompt: '读出：cat、map、sun。每个词先分开读一遍，再连起来读一遍。',
+            target: 'c-a-t, cat. m-a-p, map. s-u-n, sun.',
+            tips: ['先慢后快', '不要吞掉结尾的辅音'],
+          },
+        },
+        {
+          id: 'eng-starter-3', title: '说出第一句英语', goal: '用三个词组成一句完整的话，敢开口。', minutes: 20,
+          concepts: [
+            {
+              id: 'eng.basic-sentence', name: '主语 + 动词：最短的句子',
+              summary: '英语句子至少要有主语和动词。I am … / This is … / I like … 就能表达很多意思。',
+              example: 'I am Lin. This is my book. I like coffee.',
+              check: {
+                prompt: '哪一句是完整的英语句子？',
+                options: ['I am a student.', 'Am student.', 'I student a.', 'Student I am'],
+                answer: 0,
+                explanation: '完整句子需要主语和动词：I am a student.',
+              },
+            },
+            {
+              id: 'eng.say-one', name: '一次只说一句',
+              summary: '初学时不追求长句。把一句话说清楚，比勉强说三句更有效；说错也没关系，先开口。',
+              example: 'I am a student. I like music.',
+            },
+          ],
+          vocab: [v('student', '学生', '/ˈstuːdənt/'), v('teacher', '老师', '/ˈtiːtʃər/'), v('like', '喜欢', '/laɪk/')],
+          speaking: {
+            prompt: '用 I am … 和 I like … 各说一句关于自己的话。',
+            target: 'I am ... I like ...',
+            tips: ['每句 3–5 个词就够', '说完停一下，再下一句'],
+          },
+        },
+        {
+          id: 'eng-starter-4', title: '最常用的问候与救场句', goal: '用 hello / thank you / sorry / please，并学会「听不懂」时怎么问。', minutes: 20,
+          concepts: [
+            {
+              id: 'eng.greetings', name: '四个万能词',
+              summary: 'Hello、thank you、sorry、please 覆盖大多数日常场景；先说对，再追求说得漂亮。',
+              example: 'Hello! Thank you. Sorry. Please.',
+              check: {
+                prompt: '别人帮你之后，最自然的回应是？',
+                options: ['Thank you.', 'Sorry.', 'Hello.', 'Good night.'],
+                answer: 0,
+                explanation: '别人帮忙后说 Thank you. 最自然。',
+              },
+            },
+            {
+              id: 'eng.ask-again', name: '听不懂时怎么办',
+              summary: '不要硬撑。Pardon? / Can you say that again, please? / Slowly, please. 让对方重复或放慢。',
+              example: 'Pardon? Can you say that again, please?',
+            },
+          ],
+          vocab: [v('hello', '你好', '/həˈloʊ/'), v('please', '请', '/pliːz/'), v('sorry', '对不起', '/ˈsɑːri/')],
+          listening: {
+            script: 'Hello! How are you? — I am fine, thank you. And you?',
+            tip: '先听 hello 和 thank you。',
+            questions: [
+              { prompt: 'What does the second speaker say?', options: ['I am fine, thank you.', 'I am sorry.', 'See you.', 'Good night.'], answer: 0, explanation: '回答 How are you? 常用 I am fine, thank you.' },
+            ],
+          },
+          speaking: {
+            prompt: '和想象中的同学打招呼：Hello! 再说一句 Thank you. 最后问一次 Pardon?',
+            target: 'Hello! Thank you. Pardon?',
+            tips: ['一句一顿', '不用连读'],
+          },
+        },
+      ],
+    },
+    {
       id: 'eng-daily', title: '日常沟通', range: [0, 2],
       blurb: '把最常见的场景说清楚：见面、作息、请求。',
       lessons: [
@@ -238,16 +369,16 @@ export const english = {
       blurb: '让表达更自然、更有观点，也更像真实对话。',
       lessons: [
         {
-          id: 'eng-speaking-1', title: '说得更自然', goal: '掌握连读、重音和停顿，让句子不再逐词蹦出。', minutes: 25,
+          id: 'eng-speaking-1', title: '把句子读成一块一块', goal: '先做到句子完整、停顿自然；连读只作为了解，不要求马上学会。', minutes: 25,
           concepts: [
-            c('eng.linking', '连读与弱读', '辅音结尾遇到元音开头时常连读；功能词常弱读，实词重读。', 'an_apple 连读；I want to go 中 to 弱读为 /tə/。'),
-            c('eng.stress', '句子重音', '把重音放在关键信息上，听者才能快速抓住重点。', "I didn't say he stole the money.（重音位置不同，含义不同）"),
+            c('eng.stress', '句子重音与停顿', '先把一句话分成 2–3 块，在块之间停半秒；每块里把关键实词读重一点，功能词轻轻带过。', 'I want to go. | I like coffee. | Could you help me?'),
+            c('eng.linking-basics', '连读是什么（了解即可）', '连读就是前一个词结尾的辅音和后一个词开头的元音连在一起读，例如 an apple。想练连读，先要能分清元音和辅音——零基础起步模块第 1 课讲过：a/e/i/o/u 是元音字母，其他多是辅音。现阶段句子还说不完整时，先不追求连读。', 'an apple → 听起来像 a napple；但先把 I want to go. 读清楚更重要。'),
           ],
-          vocab: [v('rhythm', '节奏', '/ˈrɪðəm/'), v('intonation', '语调', '/ˌɪntəˈneɪʃn/'), v('fluency', '流利度', '/ˈfluːənsi/'), v('pause', '停顿', '/pɔːz/')],
+          vocab: [v('rhythm', '节奏', '/ˈrɪðəm/'), v('pause', '停顿', '/pɔːz/'), v('stress', '重音', '/stres/'), v('linking', '连读', '/ˈlɪŋkɪŋ/')],
           speaking: {
-            prompt: '朗读并录下：I would like to order a coffee and a piece of cake, please. 注意连读与停顿。',
-            target: 'I would like to order a coffee | and a piece of cake, please.',
-            tips: ['在 | 处停顿', '重读 order、coffee、cake', '不要每个词都同样用力'],
+            prompt: '朗读并录下这两句短句，先在 | 处停顿，读清楚再尝试快一点：I want to go. | I like coffee.',
+            target: 'I want to go. | I like coffee.',
+            tips: ['每句 4 个词左右，先说完整', '在 | 处停半秒', '读顺之后再了解连读'],
           },
         },
         {
@@ -366,7 +497,7 @@ const extraChecks = {
 }
 
 Object.assign(extraChecks, {
-  'eng.linking': { prompt: "Which phrase is most likely to be linked in natural speech?", options: ['an apple', 'a apple', 'the apple is', 'apple an'], answer: 0, explanation: '辅音结尾的 an 遇到元音开头的 apple，常连读为 /əˈnæpl/。' },
+  'eng.linking-basics': { prompt: '想练连读，最应该先做到什么？', options: ['能分清元音和辅音，并把短句说完整', '先背一百个音标符号', '直接读长句', '只听不读'], answer: 0, explanation: '连读是元音和辅音的连接；先把短句说完整、分清元音辅音，再练连读。' },
   'eng.stress': { prompt: "In “I didn't say HE stole the money”, what is being corrected?", options: ['who stole it', 'whether he said it', 'the amount of money', 'when it happened'], answer: 0, explanation: '重音落在 HE 上，强调“是他而不是别人”。' },
   'eng.gist': { prompt: 'You hear prices, opening hours and a discount. What is the gist?', options: ['A shop promotion', 'A job interview', 'A travel complaint', 'A cooking class'], answer: 0, explanation: '价格、营业时间和折扣共同指向商店促销。' },
   'eng.keyword': { prompt: "Which word best signals a restaurant booking?", options: ['reservation', 'platform', 'deadline', 'invoice'], answer: 0, explanation: 'reservation 是餐厅预订的典型场景词。' },

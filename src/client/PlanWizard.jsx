@@ -3,8 +3,9 @@ import { useApp } from './App.jsx'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { Badge, Button, Modal, ProgressBar, SubjectBadge, cx } from './common.jsx'
 import { ENABLED_SUBJECTS, dateKey, evaluatePlacement, getPlacementQuestions, getSubject, levelLabel, outlineFor } from '../engine.js'
-import { englishVoices, speakText, stopSpeech } from './speech.js'
-import { playNeural, stopNeural } from './neuralTts.js'
+import { playClip, stopPlaybackOf, usePlayingId } from './playback.js'
+import { startRecognition as startSpeechRecognition, recognitionSupported } from './recognition.js'
+import { AssessmentView, OutlineCard } from './AssessmentView.jsx'
 
 const WEEKDAYS = [{ id: 1, label: '一' }, { id: 2, label: '二' }, { id: 3, label: '三' }, { id: 4, label: '四' }, { id: 5, label: '五' }, { id: 6, label: '六' }, { id: 7, label: '日' }]
 
@@ -34,6 +35,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
   const [step, setStep] = useState(steps[0])
   const [subjectId, setSubjectId] = useState(initial.subjectId || (isBook ? 'chinese' : 'english'))
   const [goal, setGoal] = useState('')
+  const [background, setBackground] = useState('')
   const [trackIds, setTrackIds] = useState([])
   const [answers, setAnswers] = useState({})
   const [placement, setPlacement] = useState(null)
@@ -49,20 +51,67 @@ export function PlanWizard({ initial, onClose, onCreate }) {
   const [customLoading, setCustomLoading] = useState(false)
   const [expandedModules, setExpandedModules] = useState([])
   const [coachOpen, setCoachOpen] = useState(false)
+  const [aiSessionId, setAiSessionId] = useState(null)
+  const [aiOutline, setAiOutline] = useState(null)
+  const [builtinTest, setBuiltinTest] = useState(false)
+  const [starter, setStarter] = useState(false)
+  const aiOutlineRef = useRef(null)
   const subject = getSubject(subjectId)
+  const starterHintText = subjectId === 'english'
+    ? t('starterHint')
+    : subjectId === 'programming' ? t('starterHintProgramming') : t('starterHintMath')
+  const baseChoice = starter || Number(level) === 0 ? 0 : (Number(level) >= 2 ? 2 : 1)
+  const baseHintText = baseChoice === 0 ? starterHintText : t('levelHintRubric')
+  const resetAssessmentDraft = () => {
+    setAiSessionId(null)
+    setAiOutline(null)
+    setPlacement(null)
+    aiOutlineRef.current = null
+  }
+  const chooseBase = (choice) => {
+    setStarter(choice === 0)
+    setLevel(choice)
+    resetAssessmentDraft()
+  }
+  const updateBackground = (value) => {
+    setBackground(String(value).slice(0, 600))
+    if (aiSessionId || aiOutline || placement) resetAssessmentDraft()
+  }
+  const aiTest = !isBook && !builtinTest
   const questions = useMemo(() => getPlacementQuestions(subjectId, trackIds), [subjectId, trackIds])
   const answerable = useMemo(() => questions.filter(question => question.type !== 'note'), [questions])
   const answered = answerable.filter(question => answers[question.id] !== undefined && String(answers[question.id]).trim() !== '').length
   const stepIndex = steps.indexOf(step)
   const outline = useMemo(() => outlineFor(subjectId, level, trackIds), [subjectId, level, trackIds])
-  const estimated = isBook ? Math.min(8, book?.chapters?.length || 6) : outline.reduce((sum, module) => sum + module.lessons.length, 0)
+  const aiLessonCount = aiOutline && Array.isArray(aiOutline.modules)
+    ? aiOutline.modules.reduce((sum, module) => sum + (Array.isArray(module.lessons) ? module.lessons.length : 0), 0)
+    : 0
+  const estimated = isBook ? Math.min(8, book?.chapters?.length || 6) : aiOutline ? Math.max(1, aiLessonCount) : outline.reduce((sum, module) => sum + module.lessons.length, 0)
   useEffect(() => { setExpandedModules(outline.map(module => module.id)) }, [outline])
+
+  // Defensive guard: a generated AI outline must always land on the outline step,
+  // even if the assessment callback raced with a step/state change.
+  useEffect(() => {
+    if (!aiOutline || aiOutline === aiOutlineRef.current) return
+    aiOutlineRef.current = aiOutline
+    setStep('outline')
+  }, [aiOutline])
   const slots = previewSlots(startDate, weekdays, Math.min(6, estimated))
 
   useEffect(() => {
     setAnswers({})
     setPlacement(null)
+    setAiSessionId(null)
+    setAiOutline(null)
+    setBuiltinTest(false)
   }, [trackIds.join(',')])
+
+  // Changing the beginner choice starts a fresh assessment session.
+  useEffect(() => {
+    setAiSessionId(null)
+    setAiOutline(null)
+    setPlacement(null)
+  }, [starter])
 
   useEffect(() => {
     setLevel(student?.profile?.subjectLevels?.[subjectId] ?? 1)
@@ -71,6 +120,10 @@ export function PlanWizard({ initial, onClose, onCreate }) {
     setPlacement(null)
     setPages([])
     setResources([])
+    setAiSessionId(null)
+    setAiOutline(null)
+    setBuiltinTest(false)
+    setStarter(false)
     setOutlineState({ loading: false, loaded: false, error: '', note: '' })
   }, [subjectId, student?.id])
 
@@ -100,7 +153,8 @@ export function PlanWizard({ initial, onClose, onCreate }) {
       return
     }
     if (step === 'test') {
-      if (answered < questions.length) return
+      // `answered` only counts answerable questions; the note row must not block Next.
+      if (answered < answerable.length) return
       const result = evaluatePlacement(subjectId, answers, questions)
       setPlacement({ ...result, date: dateKey(new Date()), trackIds })
       setLevel(result.level)
@@ -123,6 +177,37 @@ export function PlanWizard({ initial, onClose, onCreate }) {
     setLevel(fallback)
     setStep('outline')
     void loadOutline(subjectId, fallback)
+  }
+
+  /** Explicit, idempotent hand-off from the AI assessment to the outline step. */
+  const handleAiAssessmentComplete = (payload) => {
+    const verdict = payload && payload.verdict && typeof payload.verdict === 'object' ? payload.verdict : null
+    if (!verdict) {
+      notify(t('aiResultMissing'), 'error')
+      return
+    }
+    const engineLevel = Number(verdict.engineLevel)
+    const nextLevel = Math.max(0, Math.min(subject.levels.length - 1, Number.isFinite(engineLevel) ? engineLevel : level))
+    const nextOutline = payload.outline && typeof payload.outline === 'object' ? payload.outline : null
+    setPlacement({ ...verdict, date: dateKey(new Date()), trackIds })
+    setLevel(nextLevel)
+    setAiOutline(nextOutline)
+    aiOutlineRef.current = nextOutline
+    if (nextOutline) {
+      setOutlineState({ loading: false, loaded: true, error: '', note: '' })
+      setPages([])
+      setResources([])
+    } else {
+      setOutlineState({ loading: true, loaded: false, error: '', note: '' })
+      void loadOutline(subjectId, nextLevel)
+    }
+    // The wizard stays open; only the step changes. Duplicate calls are safe.
+    setStep('outline')
+  }
+
+  const fallbackToBuiltinTest = () => {
+    // Keep `aiSessionId`: switching back to "返回 AI 测评" resumes the same session.
+    setBuiltinTest(true)
   }
 
   const addCustomUrl = async () => {
@@ -168,7 +253,11 @@ export function PlanWizard({ initial, onClose, onCreate }) {
         bookId: initial.bookId,
         settings: { weekdays, startDate, sessionMinutes },
         sessionMinutes,
-        summary: '由' + (placement?.sections ? '听/读/写/语法/口语综合测评' : '水平测评') + '与网络参考生成，按每周 ' + weekdays.length + ' 天安排。',
+        aiOutline: aiOutline || null,
+        starter: starter === true,
+        summary: aiOutline
+          ? '由' + t('aiSourceAi') + '与个性化大纲生成，按每周 ' + weekdays.length + ' 天安排。'
+          : '由' + (placement?.sections ? '听/读/写/语法/口语综合测评' : '水平测评') + '与网络参考生成，按每周 ' + weekdays.length + ' 天安排。',
       })
     } catch (error) {
       notify('生成课程失败：' + (error instanceof Error ? error.message : String(error)), 'error')
@@ -180,14 +269,24 @@ export function PlanWizard({ initial, onClose, onCreate }) {
   const canNext = step === 'subject' || step === 'level' || step === 'outline' || (step === 'track' && trackIds.length > 0) || (step === 'test' && answered === answerable.length)
 
   return (
-    <Modal open title="新建学习计划" subtitle={isBook ? '以《' + (book?.title || initial.bookTitle) + '》为纲生成精读课程' : '从测评到日历，建立一条适合当前水平的学习路径'} onClose={onClose}
+    <Modal open title="新建学习计划" onClose={onClose}
       width={1000} className="lc-wizard-modal"
-      footer={(
+      footer={step === 'test' && aiTest ? null : (
         <div className="lc-wizard-footer">
-          <div className="lc-wizard-footer-note">{step === 'schedule' ? '生成后会自动进入第一节课，并写入学习日历。' : '所有学习记录都会保存在本地数据库。'}</div>
+          <div className="lc-wizard-footer-note">
+            {step === 'schedule'
+              ? '生成后会自动进入第一节课，并写入学习日历。'
+              : step === 'test' && aiTest
+                ? 'AI 测评会实时生成题目；完成报告与大纲后会自动进入下一步。'
+                : '所有学习记录都会保存在本地数据库。'}
+          </div>
           <div className="lc-wizard-footer-actions">
             {stepIndex > 0 ? <Button variant="ghost" onClick={goBack} icon="left">上一步</Button> : <Button variant="ghost" onClick={onClose}>取消</Button>}
-            {step !== 'schedule' ? <Button onClick={goNext} disabled={!canNext} icon="arrow">下一步</Button> : <Button onClick={finish} disabled={creating} icon="spark">{creating ? '正在生成…' : '生成学习计划'}</Button>}
+            {step === 'schedule' ? (
+              <Button onClick={finish} disabled={creating} icon="spark">{creating ? '正在生成…' : '生成学习计划'}</Button>
+            ) : step === 'test' && aiTest ? null : (
+              <Button onClick={goNext} disabled={!canNext} icon="arrow">下一步</Button>
+            )}
           </div>
         </div>
       )}>
@@ -237,19 +336,63 @@ export function PlanWizard({ initial, onClose, onCreate }) {
                 )
               })}
             </div>
+            {!isBook ? (
+              <div className="lc-profile-block">
+                <label className="lc-field">
+                  <span>{t('backgroundLabel')}</span>
+                  <textarea
+                    rows={2}
+                    maxLength={600}
+                    value={background}
+                    onChange={(event) => updateBackground(event.target.value)}
+                    placeholder={t('backgroundPlaceholder')}
+                  />
+                  <div className="lc-field-hint"><span>{t('backgroundHint')}</span><span>{background.length} / 600</span></div>
+                </label>
+                <div className="lc-starter-picker">
+                  <div className="lc-starter-head">
+                    <span className="lc-starter-label">{t('starterChoiceLabel')}</span>
+                    <div className="lc-segment" role="group" aria-label={t('starterChoiceLabel')}>
+                      <button type="button" className={cx(baseChoice === 0 && 'is-active')} aria-pressed={baseChoice === 0} onClick={() => chooseBase(0)}>{t('starterZero')}</button>
+                      <button type="button" className={cx(baseChoice === 1 && 'is-active')} aria-pressed={baseChoice === 1} onClick={() => chooseBase(1)}>{t('starterSome')}</button>
+                      <button type="button" className={cx(baseChoice === 2 && 'is-active')} aria-pressed={baseChoice === 2} onClick={() => chooseBase(2)}>{t('starterSkilled')}</button>
+                    </div>
+                  </div>
+                  <p className="lc-starter-hint"><Icon name="info" size={13} /> {baseHintText}</p>
+                  <button type="button" className="lc-text-link" onClick={() => setBuiltinTest(true)}>{t('aiUseBuiltin')} <Icon name="arrow" size={12} /></button>
+                </div>
+              </div>
+            ) : null}
             {subjectId === 'english' ? <div className="lc-wizard-note"><Icon name="info" size={14} /> 选多个方向时，第一项作为本次测评的主场景，其余方向会在课程中混合出现。</div> : null}
           </div>
         ) : null}
 
-        {step === 'test' ? (
+        {step === 'test' && aiTest ? (
+          <AssessmentView
+            subject={subject}
+            trackIds={trackIds}
+            goal={goal}
+            level={Math.min(2, Math.max(0, Number(level) || 0))}
+            starter={starter}
+            background={background}
+            initialSessionId={aiSessionId}
+            onSessionChange={setAiSessionId}
+            onUseBuiltinTest={fallbackToBuiltinTest}
+            onComplete={handleAiAssessmentComplete}
+            onBack={goBack}
+          />
+        ) : null}
+
+        {step === 'test' && !aiTest ? (
           <div className="lc-wizard-section">
-            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP 3</span><h2>{subjectId === 'english' ? '英语综合测评' : subject.name + '水平测评'}</h2><p>{subjectId === 'english' ? '覆盖听力、阅读、语法、写作和口语。听力可以反复播放；写作和口语按你的真实状态作答。' : '按所选方向作答，结果会决定课程起点。'}</p></div>
+            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP 3</span><h2>{subject.name + '内置题库测评'}</h2><p>按所选方向作答，结果会决定课程起点。</p></div>
             <div className="lc-placement-progress"><span>已作答 {answered} / {answerable.length}</span><ProgressBar value={(answered / answerable.length) * 100} /></div>
             <div className="lc-placement-list">
               {questions.map((question, index) => (
                 <PlacementBlock key={question.id} question={question} index={index} value={answers[question.id]} onChange={(value) => setAnswers(prev => ({ ...prev, [question.id]: value }))} />
               ))}
             </div>
+            <button type="button" className="lc-text-link" onClick={() => setBuiltinTest(false)}>返回 {t('aiSubjectAssessment')} <Icon name="arrow" size={13} /></button>
             <button type="button" className="lc-text-link" onClick={skipTest}>暂时跳过测评，从基础水平开始 <Icon name="arrow" size={13} /></button>
           </div>
         ) : null}
@@ -270,14 +413,20 @@ export function PlanWizard({ initial, onClose, onCreate }) {
 
         {step === 'outline' ? (
           <div className="lc-wizard-section">
-            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP {isBook ? 3 : 4}</span><h2>{isBook ? '精读路径' : '课程大纲'}</h2><p>{isBook ? '按章节顺序阅读，每章配理解题。' : '下面就是实际会学习的内容。觉得太难或太简单，可以随时调整难度。'}</p></div>
+            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP {isBook ? 3 : 4}</span><h2>{isBook ? '精读路径' : '课程大纲'}</h2><p>{isBook ? '按章节顺序阅读，每章配理解题。' : aiOutline ? t('aiOutlineReady') : '下面就是实际会学习的内容。觉得太难或太简单，可以随时调整难度。'}</p></div>
             <div className="lc-outline-summary">
               <div><span>学科</span><strong>{subject.name}</strong></div>
               <div><span>方向</span><strong>{trackIds.length ? trackIds.map(id => subject.tracks?.find(track => track.id === id)?.name || id).join(' / ') : levelLabel(subjectId, level)}</strong></div>
-              <div><span>水平</span><strong>{levelLabel(subjectId, level)}</strong></div>
+              <div><span>水平</span><strong>{placement?.overall === 'A0' ? t('starterLevelA0') : placement?.overall || levelLabel(subjectId, level)}</strong></div>
               <div><span>预计课时</span><strong>{estimated} 节</strong></div>
-              <div><span>参考来源</span><strong>{isBook ? '书籍正文' : pages.length + ' 条网络资料'}</strong></div>
+              <div><span>参考来源</span><strong>{isBook ? '书籍正文' : aiOutline ? t('aiSourceAi') : pages.length + ' 条网络资料'}</strong></div>
             </div>
+            {!isBook && placement && placement.overall ? (
+              <div className="lc-ai-outline-rhythm">
+                <Icon name="spark" size={14} />
+                <span>{t('aiVerdict')}：{placement.overall}{placement.summary ? ' · ' + placement.summary : ''}</span>
+              </div>
+            ) : null}
             {placement?.sections ? (
               <div className="lc-placement-sections">
                 {Object.entries(placement.sections).map(([section, value]) => (
@@ -290,7 +439,8 @@ export function PlanWizard({ initial, onClose, onCreate }) {
                 <button type="button" className="lc-text-link" onClick={() => setCoachOpen(true)}>难度不合适？和教练聊聊 <Icon name="arrow" size={12} /></button>
               </div>
             ) : null}
-            {!isBook ? (
+            {!isBook && aiOutline ? <OutlineCard outline={aiOutline} t={t} /> : null}
+            {!isBook && !aiOutline ? (
               <>
                 <div className="lc-outline-loading">
                   {outlineState.loading ? <><span className="lc-spinner" /> 正在从网上寻找适合当前水平的大纲…</> : outlineState.error ? <><Icon name="info" size={15} /> 网络大纲读取失败：{outlineState.error}，将使用内置大纲。</> : <><Icon name="check" size={15} /> {outlineState.note || '已获取网络参考。'}</>}
@@ -339,13 +489,17 @@ export function PlanWizard({ initial, onClose, onCreate }) {
                   <div className="lc-inline-input"><input value={customUrl} onChange={(event) => setCustomUrl(event.target.value)} placeholder="https://…" aria-label="自定义大纲链接" /><Button size="sm" variant="ghost" onClick={() => void addCustomUrl()} disabled={customLoading || !customUrl.trim()}>{customLoading ? '读取中' : '加入'}</Button></div>
                 </div>
               </>
-            ) : (
+            ) : null}
+            {isBook ? (
               <div className="lc-book-outline">
                 {(book?.chapters || []).slice(0, 8).map((chapter, index) => (
                   <div key={index} className="lc-outline-module"><span>{String(index + 1).padStart(2, '0')}</span><div><strong>{chapter.title}</strong><small>{chapter.chars || 0} 字 · 精读 + 理解题</small></div></div>
                 ))}
               </div>
-            )}
+            ) : null}
+            <div className="lc-outline-cta">
+              <Button icon="calendar" onClick={goNext}>{t('planToCalendar')} <Icon name="arrow" size={13} /></Button>
+            </div>
           </div>
         ) : null}
 
@@ -476,49 +630,43 @@ function DifficultyCoach({ subject, level, trackNames, onClose, onApply }) {
 
 function PlacementBlock({ question, index, value, onChange }) {
   const { persistence } = useApp()
-  const [playing, setPlaying] = useState(false)
-  const audioRef = useRef(null)
+  const clipId = 'placement-audio:' + (question.id || index)
+  const playingId = usePlayingId()
+  const playing = playingId === clipId
   const [transcript, setTranscript] = useState('')
   const [listening, setListening] = useState(false)
   const [speechError, setSpeechError] = useState('')
   const recognitionRef = useRef(null)
   const speechMatch = transcript ? speechSimilarity(question.target || '', transcript) : 0
-  useEffect(() => () => { try { recognitionRef.current?.stop?.() } catch { /* noop */ } stopNeural(audioRef.current); stopSpeech() }, [])
+  const hasRecognition = recognitionSupported()
+  useEffect(() => () => { recognitionRef.current?.abort?.(); stopPlaybackOf(clipId) }, [clipId])
   if (question.type === 'note') {
     return <div className="lc-placement-note"><Icon name="info" size={15} /> {question.prompt}</div>
   }
   const isChoice = ['mcq', 'listening', 'reading'].includes(question.type)
   const words = question.type === 'writing' ? String(value || '').trim().split(/\s+/).filter(Boolean).length : 0
-  const play = async () => {
-    if (playing) { stopNeural(audioRef.current); audioRef.current = null; stopSpeech(); setPlaying(false); return }
-    setPlaying(true)
-    const audio = await playNeural(persistence, question.audioScript, {
+  const play = () => {
+    if (playing) { stopPlaybackOf(clipId); return }
+    void playClip(persistence, question.audioScript, {
+      id: clipId,
       speed: 0.88,
-      onEnd: () => setPlaying(false),
-      onError: () => setPlaying(false),
+      onError: (cause) => setSpeechError('音频播放失败：' + (cause.message || String(cause))),
     })
-    if (audio) { audioRef.current = audio; return }
-    speakText(question.audioScript, { rate: 0.88, onEnd: () => setPlaying(false), onError: () => setPlaying(false) })
   }
   const startSpeech = () => {
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (!Recognition) { setSpeechError('当前环境没有可用的语音识别，请按自己的真实表现自评。'); return }
     setSpeechError('')
     setTranscript('')
-    const recognition = new Recognition()
-    recognition.lang = 'en-US'
-    recognition.interimResults = true
-    recognition.continuous = false
-    recognition.onresult = (event) => {
-      let text = ''
-      for (let index = 0; index < event.results.length; index++) text += event.results[index][0].transcript + ' '
-      setTranscript(text.trim())
-    }
-    recognition.onerror = (event) => { setListening(false); setSpeechError(event.error === 'not-allowed' ? '麦克风权限被拒绝。' : '语音识别暂时不可用：' + event.error) }
-    recognition.onend = () => setListening(false)
-    recognitionRef.current = recognition
+    const handle = startSpeechRecognition({
+      lang: 'en-US',
+      onTranscript: (text) => setTranscript(text),
+      onState: (state) => setListening(state === 'listening'),
+      onError: (info) => {
+        setListening(false)
+        setSpeechError(info.permission ? '麦克风权限被拒绝。' : '语音识别暂时不可用（' + info.code + '），可按真实感受自评。')
+      },
+    })
+    recognitionRef.current = handle
     setListening(true)
-    try { recognition.start() } catch { setListening(false); setSpeechError('无法启动语音识别。') }
   }
   return (
     <div className={cx('lc-placement-question', 'is-' + question.type)}>
@@ -555,8 +703,8 @@ function PlacementBlock({ question, index, value, onChange }) {
         <div className="lc-placement-speaking">
           <div className="lc-target-line"><span>目标表达</span><strong>{question.target}</strong></div>
           <div className="lc-speak-test">
-            <button type="button" className={cx('lc-speak-btn', listening && 'is-listening')} onClick={() => { if (listening) { try { recognitionRef.current?.stop?.() } catch { /* noop */ } setListening(false); return } startSpeech() }}>
-              <Icon name="mic" size={14} /> {listening ? '停止识别' : '朗读并识别'}
+            <button type="button" className={cx('lc-speak-btn', listening && 'is-listening')} onClick={() => { if (listening) { recognitionRef.current?.stop?.(); setListening(false); return } startSpeech() }}>
+              <Icon name="mic" size={14} /> {listening ? '停止识别' : hasRecognition ? '朗读并识别' : '直接自评'}
             </button>
             <span>也可以直接按真实感受自评</span>
           </div>

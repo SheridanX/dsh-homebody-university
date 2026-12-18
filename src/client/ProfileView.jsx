@@ -37,7 +37,7 @@ function RadarChart({ values }) {
 }
 
 export function ProfileView() {
-  const { t, state, student, stats, courses, setWizard, updateStudent, openLesson, navigate } = useApp()
+  const { t, state, student, stats, courses, setWizard, updateStudent, openLesson, navigate, deleteStudent } = useApp()
   const [notes, setNotes] = useState(student?.profile?.notes || '')
   const [goal, setGoal] = useState(student?.goal || '')
   useEffect(() => {
@@ -178,6 +178,19 @@ export function ProfileView() {
             ))}
           </div>
         ) : <div className="lc-soft-empty"><Icon name="file" size={22} /> 还没有作业记录。完成第一节课后会出现在这里。</div>}
+      </section>
+
+      <section className="lc-card lc-danger-card">
+        <SectionTitle title="档案管理" subtitle="删除后不可恢复" icon="trash" />
+        <div className="lc-danger-row">
+          <div>
+            <strong>删除这个学生档案</strong>
+            <p>会同时删除「{student.name}」的课程、课时、作业和学习记录{student.demo ? '（示例档案）' : ''}。</p>
+          </div>
+          <Button variant="danger" icon="trash" onClick={() => {
+            if (window.confirm('确定删除「' + student.name + '」的档案吗？该学生的课程、课时、作业和学习记录都会删除，且不可恢复。')) deleteStudent(student.id)
+          }}>删除档案</Button>
+        </div>
       </section>
     </div>
   )

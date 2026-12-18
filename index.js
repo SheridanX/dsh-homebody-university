@@ -13,6 +13,8 @@ import { inflateRawSync } from 'node:zlib'
 import { lookup } from 'node:dns/promises'
 import { fileURLToPath } from 'node:url'
 import { TtsService } from './tts.js'
+import { createLlm, LlmUnavailableError } from './src/host/llm.js'
+import { createAssessmentService, AssessmentError, publicItem, publicSession } from './src/host/assessment.js'
 
 export const inject = ['webServer']
 
@@ -24,10 +26,11 @@ const PUBLIC_USER_AGENT = 'Homebody-University/2.0 (+local DSH plugin)'
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
 const API_VERSION = 1
 const STARTED_AT = new Date().toISOString()
-const PLUGIN_VERSION = (() => {
+/** Read lazily so an in-place rebuild reports the version now on disk. */
+function pluginVersion() {
   try { return JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8')).version || 'unknown' }
   catch { return 'unknown' }
-})()
+}
 
 /** Resolve the durable database directory without touching the DSH profile. */
 function databaseRoot() {
@@ -94,16 +97,57 @@ async function readJson(req, limit = MAX_JSON_BYTES) {
   try { return JSON.parse(raw) } catch { throw new Error('请求内容不是合法 JSON') }
 }
 
+/* ------------------------------------------------------------------ */
+/* Server-sent events                                                  */
+/* ------------------------------------------------------------------ */
+
+function sseOpen(res) {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache, no-store, must-revalidate',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+    'x-content-type-options': 'nosniff',
+  })
+  if (typeof res.flushHeaders === 'function') res.flushHeaders()
+  res.write(': open\n\n')
+}
+
+function sseSend(res, event, data) {
+  if (res.writableEnded || res.destroyed) return
+  try {
+    res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n')
+  } catch { /* the peer went away mid-stream */ }
+}
+
+function sseEnd(res) {
+  if (!res.writableEnded && !res.destroyed) {
+    try { res.end() } catch { /* already closed */ }
+  }
+}
+
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function statusOf(error) {
+  if (error instanceof AssessmentError) return error.status || 400
+  if (error instanceof LlmUnavailableError) return 503
+  return 400
+}
+
 class LearningStore {
   constructor(root) {
     this.root = root
     this.stateFile = path.join(root, 'state.json')
     this.booksDir = path.join(root, 'books')
+    this.assessmentsDir = path.join(root, 'assessments')
     this.queue = Promise.resolve()
   }
 
   async init() {
     await fs.mkdir(this.booksDir, { recursive: true })
+    await fs.mkdir(this.assessmentsDir, { recursive: true })
   }
 
   enqueue(work) {
@@ -190,6 +234,47 @@ class LearningStore {
       if (error.code === 'ENOENT') return false
       throw error
     }
+  }
+
+  assessmentPath(id) {
+    if (!/^asm_[a-zA-Z0-9]{4,40}$/.test(String(id || ''))) throw new Error('测评编号不合法')
+    return path.join(this.assessmentsDir, id + '.json')
+  }
+
+  async readAssessment(id) {
+    try {
+      return JSON.parse(await fs.readFile(this.assessmentPath(id), 'utf8'))
+    } catch (error) {
+      if (error && error.code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  async saveAssessment(session) {
+    if (!session || typeof session !== 'object') throw new Error('测评数据不合法')
+    const target = this.assessmentPath(session.id)
+    return this.enqueue(async () => {
+      await fs.mkdir(this.assessmentsDir, { recursive: true })
+      const temporary = target + '.tmp-' + process.pid + '-' + Date.now()
+      await fs.writeFile(temporary, JSON.stringify(session), 'utf8')
+      await fs.rename(temporary, target)
+      await this.pruneAssessments(40)
+      return Buffer.byteLength(JSON.stringify(session))
+    })
+  }
+
+  async pruneAssessments(keep = 40) {
+    let names = []
+    try { names = await fs.readdir(this.assessmentsDir) } catch (error) { if (error.code !== 'ENOENT') return }
+    const files = names.filter(name => name.endsWith('.json'))
+    if (files.length <= keep) return
+    const stamped = []
+    for (const name of files) {
+      const full = path.join(this.assessmentsDir, name)
+      try { stamped.push({ full, at: (await fs.stat(full)).mtimeMs }) } catch { /* ignore */ }
+    }
+    stamped.sort((a, b) => b.at - a.at)
+    for (const entry of stamped.slice(keep)) await fs.unlink(entry.full).catch(() => undefined)
   }
 
   async exportAll() {
@@ -608,7 +693,73 @@ function routeOf(pathname) {
   return pathname.slice(ROUTE_PREFIX.length) || '/'
 }
 
-async function handleApi(req, res, store, web, tts) {
+function requireAssessment(deps) {
+  if (!deps || !deps.assessment) {
+    const error = new Error('AI 测评服务没有启用：请确认插件在当前 DSH 中完整加载')
+    error.status = 503
+    throw error
+  }
+  return deps.assessment
+}
+
+/* ------------------------------------------------------------------ */
+/* Lesson tutor                                                        */
+/* ------------------------------------------------------------------ */
+
+const TUTOR_SYSTEM = [
+  '你是「家里蹲大学」的课程助教，面对一位正在自学的中文母语学生。',
+  '规则：',
+  '- 只依据下面这门课的内容回答。课程里没有的事实不要编造；不确定就直说「课里没讲，我按常识补一句」。',
+  '- 用简体中文解释，必要时给出英文例句并注明中文意思。',
+  '- 学生说哪里没看懂时：先一句话说结论，再拆成步骤，最后给一个小例子。',
+  '- 不要整段复述课文；贴近学生的问题，控制在 150 字以内，分成 2–4 个短段落或要点。',
+  '- 不要输出 Markdown 标题、代码围栏、表格；不要评判或催促学生。',
+].join('\n')
+
+function compactLesson(lesson) {
+  if (!lesson || typeof lesson !== 'object') return ''
+  const lines = []
+  lines.push('课程标题：' + text(lesson.title).slice(0, 120))
+  if (lesson.subject) lines.push('学科：' + text(lesson.subject).slice(0, 40))
+  if (lesson.goal) lines.push('本课目标：' + text(lesson.goal).slice(0, 400))
+  const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 8) : []
+  if (concepts.length) {
+    lines.push('知识点：' + concepts.map(concept => text(concept && concept.name).slice(0, 60) + (concept && concept.summary ? '（' + text(concept.summary).slice(0, 120) + '）' : '')).join('；'))
+  }
+  const sections = Array.isArray(lesson.sections) ? lesson.sections.slice(0, 12) : []
+  sections.forEach((section, index) => {
+    if (!section) return
+    lines.push('第 ' + (index + 1) + ' 节《' + text(section.heading).slice(0, 100) + '》')
+    if (section.body) lines.push(text(section.body).slice(0, 1200))
+    if (Array.isArray(section.examples) && section.examples.length) {
+      lines.push('例句：' + section.examples.slice(0, 6).map(example => text(example).slice(0, 200)).join(' / '))
+    }
+    if (section.tip) lines.push('提示：' + text(section.tip).slice(0, 240))
+  })
+  if (Array.isArray(lesson.vocab) && lesson.vocab.length) {
+    lines.push('词汇：' + lesson.vocab.slice(0, 16).map(word => text(word && word.term).slice(0, 40) + '=' + text(word && word.meaning).slice(0, 60)).join('；'))
+  }
+  if (lesson.listening && lesson.listening.script) lines.push('听力原文：' + text(lesson.listening.script).slice(0, 1600))
+  if (lesson.speaking && lesson.speaking.target) {
+    lines.push('口语任务：' + text(lesson.speaking.prompt).slice(0, 300) + '；目标表达：' + text(lesson.speaking.target).slice(0, 200))
+  }
+  if (Array.isArray(lesson.keyPoints) && lesson.keyPoints.length) {
+    lines.push('本课要点：' + lesson.keyPoints.slice(0, 10).map(point => text(point).slice(0, 200)).join('；'))
+  }
+  // The whole prompt stays bounded so a long book chapter cannot flood the model.
+  return lines.join('\n').slice(0, 9000)
+}
+
+function tutorHistory(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(entry => entry && typeof entry === 'object' && (entry.role === 'learner' || entry.role === 'tutor'))
+    .slice(-8)
+    .map(entry => ({ role: entry.role, text: text(entry.text).slice(0, 1500) }))
+    .filter(entry => entry.text.trim())
+}
+
+async function handleApi(req, res, store, web, tts, deps = {}) {
   const url = new URL(req.url || '/', 'http://homebody-university.local')
   const route = routeOf(url.pathname)
   if (route === null) { jsonResponse(res, 404, { ok: false, error: 'not found' }); return }
@@ -619,7 +770,7 @@ async function handleApi(req, res, store, web, tts) {
       ok: true,
       mode: 'host',
       product: 'dsh-homebody-university',
-      pluginVersion: PLUGIN_VERSION,
+      pluginVersion: pluginVersion(),
       apiVersion: API_VERSION,
       routePrefix: ROUTE_PREFIX,
       startedAt: STARTED_AT,
@@ -630,18 +781,25 @@ async function handleApi(req, res, store, web, tts) {
 
   if (route === '/health' && method === 'GET') {
     const state = await store.readState()
+    const model = deps.llm ? deps.llm.target() : null
     jsonResponse(res, 200, {
       ok: true,
       mode: 'host',
       product: 'dsh-homebody-university',
       version: API_VERSION,
       apiVersion: API_VERSION,
-      pluginVersion: PLUGIN_VERSION,
+      pluginVersion: pluginVersion(),
       routePrefix: ROUTE_PREFIX,
       startedAt: STARTED_AT,
       root: store.root,
       hasState: state.state !== null,
       updatedAt: state.updatedAt,
+      ai: {
+        available: Boolean(deps.assessment && deps.llm && deps.llm.available()),
+        provider: model ? model.provider : null,
+        model: model ? model.model : null,
+        assessments: true,
+      },
     })
     return
   }
@@ -726,13 +884,42 @@ async function handleApi(req, res, store, web, tts) {
   }
 
   if (route === '/tts/status' && method === 'GET') {
-    jsonResponse(res, 200, { ok: true, ...tts.status() })
+    jsonResponse(res, 200, { ok: true, ...(await tts.status()) })
+    return
+  }
+
+  if (route === '/tts/models' && method === 'GET') {
+    jsonResponse(res, 200, { ok: true, ...(await tts.catalog()) })
+    return
+  }
+
+  if (route === '/tts/install' && method === 'POST') {
+    const body = await readJson(req)
+    const modelId = text(body?.model)
+    if (!modelId) throw new Error('请选择要安装的语音模型')
+    // Start in the background; the page polls /tts/install for progress.
+    tts.installModel(modelId).catch((error) => {
+      console.warn('[homebody-university] tts install failed:', error instanceof Error ? error.message : String(error))
+    })
+    jsonResponse(res, 202, { ok: true, install: (await tts.catalog()).install })
+    return
+  }
+
+  if (route === '/tts/install' && method === 'GET') {
+    jsonResponse(res, 200, { ok: true, install: (await tts.catalog()).install })
+    return
+  }
+
+  if (route === '/tts/select' && method === 'POST') {
+    const body = await readJson(req)
+    const status = await tts.select(text(body?.model), text(body?.voice) || undefined)
+    jsonResponse(res, 200, { ok: true, status })
     return
   }
 
   if (route === '/tts' && method === 'GET') {
-    if (!tts.installed()) {
-      jsonResponse(res, 503, { ok: false, error: '本地 Kokoro 语音模型尚未安装，已回退到系统语音' })
+    if (!(await tts.status()).available) {
+      jsonResponse(res, 503, { ok: false, error: '还没有安装本地语音模型，正在使用系统语音' })
       return
     }
     const query = url.searchParams
@@ -748,6 +935,70 @@ async function handleApi(req, res, store, web, tts) {
       const message = error instanceof Error ? error.message : String(error)
       console.warn('[homebody-university] tts failed:', message)
       jsonResponse(res, 503, { ok: false, error: '本地语音生成失败：' + message })
+    }
+    return
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Local speech recognition (needs DSH's optional voice-input bundle) */
+  /* ---------------------------------------------------------------- */
+
+  const speechService = () => (deps && typeof deps.speech === 'function' ? deps.speech() : undefined)
+
+  if (route === '/stt/status' && method === 'GET') {
+    const service = speechService()
+    if (!service) {
+      jsonResponse(res, 200, { ok: true, available: false, providers: [], selection: null })
+      return
+    }
+    const snapshot = service.snapshot()
+    jsonResponse(res, 200, {
+      ok: true,
+      available: Array.isArray(snapshot.providers) && snapshot.providers.length > 0,
+      providers: snapshot.providers,
+      selection: snapshot.selection,
+    })
+    return
+  }
+
+  if (route === '/stt/prepare' && method === 'POST') {
+    const service = speechService()
+    if (!service) {
+      jsonResponse(res, 503, { ok: false, error: '本地语音识别没有启用：请在插件页启用「语音输入」实验插件。' })
+      return
+    }
+    const body = await readJson(req)
+    const snapshot = service.snapshot()
+    const providerId = text(body?.providerId) || (snapshot.selection && snapshot.selection.providerId)
+    service.prepare(providerId)
+    const next = service.snapshot()
+    jsonResponse(res, 200, { ok: true, available: next.providers.length > 0, providers: next.providers, selection: next.selection })
+    return
+  }
+
+  if (route === '/stt/transcribe' && method === 'POST') {
+    const service = speechService()
+    if (!service) {
+      jsonResponse(res, 503, { ok: false, error: '本地语音识别没有启用：请在插件页启用「语音输入」实验插件。' })
+      return
+    }
+    const body = await readJson(req)
+    const encoded = text(body?.base64)
+    if (!encoded) throw new Error('没有收到录音数据')
+    if (encoded.length > 9_000_000) throw new Error('这段录音太长了，先说 30 秒以内的内容。')
+    const audio = Buffer.from(encoded, 'base64')
+    if (audio.length < 64) throw new Error('录音数据不完整，请重新录一次。')
+    const language = text(body?.language) || 'en'
+    const abort = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) abort.abort(new Error('客户端已断开')) })
+    try {
+      const spec = service.resolve({ audio: new Uint8Array(audio), language })
+      const transcript = await service.transcribe(spec, abort.signal)
+      jsonResponse(res, 200, { ok: true, text: transcript && transcript.text ? transcript.text : '', audioSeconds: transcript?.audioSeconds, inferenceSeconds: transcript?.inferenceSeconds })
+    } catch (error) {
+      if (abort.signal.aborted) return
+      const message = error instanceof Error ? error.message : String(error)
+      jsonResponse(res, 503, { ok: false, error: '本地识别没有成功：' + message + '。可以重试，或把说的话输入答案框。' })
     }
     return
   }
@@ -784,6 +1035,150 @@ async function handleApi(req, res, store, web, tts) {
     return
   }
 
+  /* ---------------------------------------------------------------- */
+  /* AI conversational assessment (English, live model)                */
+  /* ---------------------------------------------------------------- */
+
+  if (route === '/assessment/session' && method === 'POST') {
+    const body = await readJson(req)
+    const assessment = requireAssessment(deps)
+    const session = await assessment.createSession(body || {})
+    jsonResponse(res, 200, { ok: true, session: publicSession(session), model: deps.llm ? deps.llm.target() : null })
+    return
+  }
+
+  const sessionMatch = route.match(/^\/assessment\/session\/(asm_[a-zA-Z0-9]{4,40})$/)
+  if (sessionMatch && method === 'GET') {
+    const assessment = requireAssessment(deps)
+    const session = await assessment.getSession(sessionMatch[1])
+    jsonResponse(res, 200, { ok: true, session: publicSession(session), model: deps.llm ? deps.llm.target() : null })
+    return
+  }
+
+  if (route === '/assessment/message' && method === 'POST') {
+    const body = await readJson(req)
+    const assessment = requireAssessment(deps)
+    const sessionId = text(body?.sessionId)
+    const existing = await assessment.getSession(sessionId)
+    const abort = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) abort.abort(new Error('客户端已断开')) })
+    sseOpen(res)
+    sseSend(res, 'meta', {
+      turn: existing.turns + 1,
+      level: existing.level,
+      cefr: existing.cefr,
+      coverage: existing.coverage,
+      itemsCompleted: existing.itemsCompleted,
+    })
+    try {
+      const session = await assessment.coachTurn(sessionId, text(body?.text), {
+        signal: abort.signal,
+        onDelta: delta => sseSend(res, 'delta', { text: delta }),
+      })
+      sseSend(res, 'done', { ok: true, session: publicSession(session) })
+    } catch (error) {
+      console.warn('[homebody-university] coach turn failed:', messageOf(error))
+      sseSend(res, 'error', { message: messageOf(error) })
+    }
+    sseEnd(res)
+    return
+  }
+
+  if (route === '/assessment/phase' && method === 'POST') {
+    const body = await readJson(req)
+    const assessment = requireAssessment(deps)
+    if (text(body?.phase) !== 'test') throw new AssessmentError('不支持的测评阶段')
+    const session = await assessment.startTest(text(body?.sessionId))
+    jsonResponse(res, 200, { ok: true, session: publicSession(session) })
+    return
+  }
+
+  if (route === '/assessment/item/next' && method === 'POST') {
+    const body = await readJson(req)
+    const assessment = requireAssessment(deps)
+    const { item, session } = await assessment.nextItem(text(body?.sessionId))
+    jsonResponse(res, 200, { ok: true, item: publicItem(item), session: publicSession(session) })
+    return
+  }
+
+  if (route === '/assessment/item/answer' && method === 'POST') {
+    const body = await readJson(req)
+    const assessment = requireAssessment(deps)
+    const answers = body && typeof body.answers === 'object' && body.answers ? body.answers : {}
+    const { result, session } = await assessment.gradeItem(text(body?.sessionId), text(body?.itemId), answers)
+    jsonResponse(res, 200, { ok: true, result, session: publicSession(session) })
+    return
+  }
+
+  if (route === '/assessment/item/appeal' && method === 'POST') {
+    const body = await readJson(req)
+    const assessment = requireAssessment(deps)
+    const { result, session } = await assessment.appealItem(text(body?.sessionId), text(body?.itemId), text(body?.note))
+    jsonResponse(res, 200, { ok: true, result, session: publicSession(session) })
+    return
+  }
+
+  if (route === '/assessment/verdict' && method === 'POST') {
+    const body = await readJson(req)
+    const assessment = requireAssessment(deps)
+    const verdict = await assessment.verdict(text(body?.sessionId))
+    const session = await assessment.getSession(text(body?.sessionId))
+    jsonResponse(res, 200, { ok: true, verdict, session: publicSession(session) })
+    return
+  }
+
+  if (route === '/assessment/outline' && method === 'POST') {
+    const body = await readJson(req)
+    const assessment = requireAssessment(deps)
+    const outline = await assessment.outline(text(body?.sessionId))
+    const session = await assessment.getSession(text(body?.sessionId))
+    jsonResponse(res, 200, { ok: true, outline, session: publicSession(session) })
+    return
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Lesson tutor: streamed Q&A grounded in one lesson                 */
+  /* ---------------------------------------------------------------- */
+  if (route === '/lesson/chat' && method === 'POST') {
+    const body = await readJson(req)
+    if (!deps.llm || !deps.llm.available()) {
+      jsonResponse(res, 503, { ok: false, error: '当前 DSH 环境没有可用的模型服务，AI 答疑暂时不可用；课程内容仍可正常阅读和练习。' })
+      return
+    }
+    const question = text(body?.question).trim().slice(0, 2000)
+    if (!question) {
+      jsonResponse(res, 400, { ok: false, error: '请先输入你的问题' })
+      return
+    }
+    const lesson = compactLesson(body?.lesson)
+    const history = tutorHistory(body?.history)
+    const abort = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) abort.abort(new Error('客户端已断开')) })
+    sseOpen(res)
+    let emitted = false
+    try {
+      const messages = history.map(entry => ({
+        role: entry.role === 'learner' ? 'user' : 'assistant',
+        content: [{ type: 'text', text: entry.text }],
+      }))
+      messages.push({ role: 'user', content: [{ type: 'text', text: question }] })
+      const system = lesson ? TUTOR_SYSTEM + '\n\n课程内容：\n' + lesson : TUTOR_SYSTEM
+      for await (const delta of deps.llm.streamText({ system, messages, maxTokens: 900, temperature: 0.4, signal: abort.signal })) {
+        emitted = true
+        sseSend(res, 'delta', { text: delta })
+      }
+      if (!emitted) throw new Error('助教没有返回内容，请重试。')
+      sseSend(res, 'done', { ok: true })
+    } catch (error) {
+      if (!abort.signal.aborted) {
+        console.warn('[homebody-university] lesson tutor failed:', messageOf(error))
+        try { sseSend(res, 'error', { message: messageOf(error) }) } catch { /* client gone */ }
+      }
+    }
+    sseEnd(res)
+    return
+  }
+
   jsonResponse(res, 404, { ok: false, error: '未知接口' })
 }
 
@@ -794,6 +1189,20 @@ async function handleApi(req, res, store, web, tts) {
 export function apply(ctx) {
   const store = new LearningStore(databaseRoot())
   const tts = new TtsService(store.root, PLUGIN_DIR)
+  const llm = createLlm(ctx)
+  const assessment = createAssessmentService({
+    store,
+    llm,
+    log: (...args) => console.warn('[homebody-university]', ...args),
+  })
+  // Optional: DSH's experimental voice-input bundle mounts `speechToText`.
+  // Without it the routes report unavailable and the page uses its own fallback.
+  const speech = () => {
+    try {
+      const service = typeof ctx.get === 'function' ? ctx.get('speechToText') : undefined
+      return service && typeof service.snapshot === 'function' && typeof service.transcribe === 'function' ? service : undefined
+    } catch { return undefined }
+  }
   ctx.effect(() => {
     let disposed = false
     store.init().catch((error) => { console.warn('[homebody-university] cannot initialise database:', error) })
@@ -802,12 +1211,16 @@ export function apply(ctx) {
       path: ROUTE_PREFIX,
       handler: async (req, res) => {
         try {
-          await handleApi(req, res, store, typeof ctx.get === 'function' ? ctx.get('web') : undefined, tts)
+          await handleApi(req, res, store, typeof ctx.get === 'function' ? ctx.get('web') : undefined, tts, {
+            llm,
+            assessment,
+            speech: () => (typeof ctx.get === 'function' ? ctx.get('speechToText') : undefined),
+          })
         } catch (error) {
           if (disposed || res.headersSent) { try { res.destroy() } catch { /* noop */ } return }
           const message = error instanceof Error ? error.message : String(error)
           console.warn('[homebody-university] request failed:', message)
-          jsonResponse(res, 400, { ok: false, error: message })
+          jsonResponse(res, statusOf(error), { ok: false, error: message })
         }
       },
     })
@@ -816,4 +1229,4 @@ export function apply(ctx) {
 }
 
 /** Exported for host-side tests and advanced compositions. */
-export const testing = { LearningStore, TtsService, extractBook, chapterize, stripHtml, readZip, routeOf, handleApi, databaseRoot, isPrivateHostname }
+export const testing = { LearningStore, TtsService, extractBook, chapterize, stripHtml, readZip, routeOf, handleApi, databaseRoot, isPrivateHostname, createAssessmentService, createLlm }

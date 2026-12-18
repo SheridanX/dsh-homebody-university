@@ -266,15 +266,18 @@ function chooseModules(subject, level, trackIds = []) {
   const tracks = new Set(trackIds)
   const eligible = subject.modules.filter(module => tracks.size === 0 || (!module.track && !module.tracks) || (module.track && tracks.has(module.track)) || (Array.isArray(module.tracks) && module.tracks.some(track => tracks.has(track))))
   let pool = eligible.length ? eligible : subject.modules
-  if (pool.length < 2) pool = [...pool, ...subject.modules.filter(module => !pool.some(item => item.id === module.id)).slice(0, 2)]
-  const required = pool.filter(module => module.required)
-  const optional = pool.filter(module => !module.required)
+  if (pool.length < 2) pool = [...pool, ...subject.modules.filter(item => !pool.some(module => module.id === item.id)).slice(0, 2)]
+  // A module only becomes mandatory once the learner has reached its floor, so a
+  // zero-beginner course never starts with B1 listening/speaking modules.
+  const required = pool.filter(module => module.required && (module.range?.[0] ?? 0) <= level && level <= (module.range?.[1] ?? level))
+  const optional = pool.filter(module => !required.includes(module))
   const scored = optional.map(module => ({ module, distance: module.range[0] <= level && level <= module.range[1] ? 0 : Math.min(Math.abs(module.range[0] - level), Math.abs(module.range[1] - level)) }))
   scored.sort((a, b) => a.distance - b.distance)
-  const chosen = [...required, ...scored.slice(0, Math.max(1, 4 - required.length)).map(item => item.module)]
+  const total = level <= 0 ? 3 : 4
+  const chosen = [...required, ...scored.slice(0, Math.max(1, total - required.length)).map(item => item.module)]
   const unique = []
   for (const module of chosen) if (!unique.some(item => item.id === module.id)) unique.push(module)
-  return unique.slice(0, 4)
+  return unique.slice(0, total)
 }
 
 function scheduleSlots(settings, count, startDate) {
@@ -355,11 +358,13 @@ export function createCourse(input) {
     entry.lessonIds.push(lesson.id)
     entry.conceptIds.push(...lesson.concepts.map(concept => concept.id))
   }
+  const starter = input.starter === true || level === 0
   const course = {
     id: courseId,
     studentId: input.studentId,
     subjectId: subject.id,
-    title: subject.name + (trackIds.length ? ' · ' + trackIds.map(id => subject.tracks?.find(track => track.id === id)?.name || id).join(' / ') : '') + ' · ' + levelLabel(subject.id, level),
+    starter,
+    title: (starter ? '零基础 · ' : '') + subject.name + (trackIds.length ? ' · ' + trackIds.map(id => subject.tracks?.find(track => track.id === id)?.name || id).join(' / ') : '') + ' · ' + levelLabel(subject.id, level),
     trackIds,
     trackLabel: trackIds.map(id => subject.tracks?.find(track => track.id === id)?.name || id).join(' / '),
     level,
@@ -476,6 +481,224 @@ export function createBookCourse(input) {
     placement: null,
   }
   return { course, lessons }
+}
+
+/* ------------------------------------------------------------------ */
+/* AI-authored courses                                                 */
+/* ------------------------------------------------------------------ */
+
+function outlinePractice(spec, concepts, lessonId) {
+  const questions = []
+  const entries = Array.isArray(spec.practice) ? spec.practice : []
+  entries.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object') return
+    const prompt = String(entry.prompt || '').trim()
+    if (!prompt) return
+    const concept = concepts[Math.min(index, concepts.length - 1)]
+    const explanation = String(entry.explain || '').trim()
+    const options = Array.isArray(entry.options) ? entry.options.map(option => String(option)) : []
+    if (entry.kind === 'choice' && options.length >= 2) {
+      const answerText = String(entry.answer || '').trim()
+      let answerIndex = options.findIndex(option => option.trim() === answerText)
+      if (answerIndex < 0 && answerText) {
+        const needle = normalize(answerText)
+        answerIndex = options.findIndex(option => normalize(option).includes(needle) || needle.includes(normalize(option)))
+      }
+      if (answerIndex >= 0) {
+        questions.push({
+          id: lessonId + '-p' + index,
+          type: 'mcq',
+          conceptId: concept.id,
+          prompt,
+          options,
+          answer: answerIndex,
+          explanation: explanation || ('正确答案：' + options[answerIndex]),
+          points: 10,
+          source: 'ai',
+        })
+        return
+      }
+    }
+    questions.push({
+      id: lessonId + '-p' + index,
+      type: 'short',
+      conceptId: concept.id,
+      prompt,
+      answer: String(entry.answer || '').trim(),
+      explanation: explanation || ('参考答案：' + String(entry.answer || '')),
+      points: 20,
+      source: 'ai',
+    })
+  })
+  if (!questions.length) {
+    concepts.forEach((concept, index) => {
+      const others = concepts.filter((_, other) => other !== index).map(item => item.summary).filter(Boolean)
+      questions.push({
+        id: lessonId + '-c' + index,
+        type: 'mcq',
+        conceptId: concept.id,
+        prompt: '关于「' + concept.name + '」，下面哪个说法是正确的？',
+        options: [concept.summary || concept.name, ...others.slice(0, 3)],
+        answer: 0,
+        explanation: concept.summary || '',
+        points: 10,
+        source: 'ai',
+      })
+    })
+    questions.push({
+      id: lessonId + '-short',
+      type: 'short',
+      conceptId: concepts[0].id,
+      prompt: '用英文写一句话，用上「' + concepts[0].name + '」。',
+      answer: concepts[0].example || concepts[0].summary || '',
+      explanation: '参考例句：' + (concepts[0].example || ''),
+      points: 20,
+      source: 'ai',
+    })
+  }
+  return questions
+}
+
+/**
+ * Build a course from an LLM-authored outline (see CONTRACT.md section 3).
+ * The record shapes match createCourse so existing views keep working.
+ */
+export function createCourseFromOutline(input) {
+  const subject = getSubject(input.subjectId || 'english')
+  const outline = input.outline && typeof input.outline === 'object' ? input.outline : {}
+  const level = clamp(Number(input.level ?? 1), 0, subject.levels.length - 1)
+  const settings = input.settings || { weekdays: [1, 3, 5], startDate: dateKey(new Date()), sessionMinutes: 40 }
+  const trackIds = Array.isArray(input.trackIds) ? input.trackIds.filter(Boolean) : []
+  const courseId = uid('course')
+  const modules = []
+  const lessons = []
+  let order = 0
+  for (const [moduleIndex, module] of (Array.isArray(outline.modules) ? outline.modules : []).entries()) {
+    const moduleId = 'ai-m' + (moduleIndex + 1)
+    const lessonIds = []
+    const conceptIds = []
+    for (const spec of Array.isArray(module.lessons) ? module.lessons : []) {
+      if (!spec || !Array.isArray(spec.concepts) || !spec.concepts.length) continue
+      const lessonId = 'ai-l' + (order + 1)
+      const concepts = spec.concepts.map((concept, index) => ({
+        id: lessonId + '-c' + index,
+        name: String(concept.name || '知识点 ' + (index + 1)),
+        summary: String(concept.summary || ''),
+        example: String(concept.example || ''),
+      }))
+      const practice = outlinePractice(spec, concepts, lessonId)
+      const sections = []
+      if (spec.outcome || spec.focus) {
+        sections.push({ heading: '本课目标', body: [spec.focus, spec.outcome].filter(Boolean).join(' · '), examples: [], tip: '' })
+      }
+      for (const concept of concepts) {
+        sections.push({ heading: concept.name, body: concept.summary, examples: concept.example ? [concept.example] : [], tip: '' })
+      }
+      lessons.push({
+        id: lessonId,
+        courseId,
+        moduleId,
+        moduleTitle: String(module.title || '学习模块'),
+        studentId: input.studentId,
+        subjectId: subject.id,
+        title: String(spec.title || concepts[0].name),
+        goal: String(spec.outcome || spec.focus || ''),
+        level,
+        levelLabel: levelLabel(subject.id, level),
+        durationMin: Number(settings.sessionMinutes) || 40,
+        order,
+        scheduledDate: null,
+        status: order === 0 ? 'available' : 'locked',
+        isRemedial: false,
+        remediationFor: null,
+        concepts,
+        sections,
+        keyPoints: concepts.map(concept => concept.name + '：' + concept.summary),
+        vocab: [],
+        listening: null,
+        speaking: null,
+        practice,
+        generatedBy: 'ai',
+        createdAt: new Date().toISOString(),
+      })
+      lessonIds.push(lessonId)
+      conceptIds.push(...concepts.map(concept => concept.id))
+      order += 1
+    }
+    if (!lessonIds.length) continue
+    modules.push({
+      id: moduleId,
+      title: String(module.title || '学习模块'),
+      goal: String(module.goal || ''),
+      weeks: Number(module.weeks) || 3,
+      lessonIds,
+      conceptIds,
+    })
+  }
+  if (!lessons.length) throw new Error('AI 大纲里没有可用的课时')
+  const slots = scheduleSlots(settings, lessons.length, settings.startDate)
+  lessons.forEach((lesson, index) => { lesson.scheduledDate = slots[index] || null })
+  const starter = input.starter === true || level === 0
+  const course = {
+    id: courseId,
+    studentId: input.studentId,
+    subjectId: subject.id,
+    starter,
+    title: (starter ? '零基础 · ' : '') + String(outline.title || subject.name + ' · AI 定制计划'),
+    trackIds,
+    trackLabel: trackIds.map(id => subject.tracks?.find(track => track.id === id)?.name || id).join(' / '),
+    level,
+    levelLabel: levelLabel(subject.id, level),
+    goal: input.goal || '',
+    summary: String(outline.diagnosis || ''),
+    source: 'ai',
+    bookId: null,
+    createdAt: new Date().toISOString(),
+    status: 'active',
+    modules,
+    lessonIds: lessons.map(lesson => lesson.id),
+    remediationIds: [],
+    sources: [],
+    placement: input.placement || null,
+    aiOutline: {
+      diagnosis: String(outline.diagnosis || ''),
+      principles: Array.isArray(outline.principles) ? outline.principles : [],
+      weeklyRhythm: String(outline.weeklyRhythm || ''),
+      studyAdvice: Array.isArray(input.placement?.studyAdvice) ? input.placement.studyAdvice : [],
+      modules: modules.map(module => ({ title: module.title, goal: module.goal, weeks: module.weeks })),
+    },
+  }
+  return { course, lessons }
+}
+
+function findCurriculumLesson(subject, lessonId) {
+  for (const module of subject.modules || []) {
+    for (const spec of module.lessons || []) {
+      if (spec.id === lessonId) return { module, spec }
+    }
+  }
+  return null
+}
+
+/**
+ * Refresh every built-in lesson in place from the shipped curriculum, so an
+ * existing course picks up corrected content (for example a rewritten lesson
+ * that no longer assumes the learner knows phonetics). AI-authored and book
+ * lessons are left alone.
+ */
+export function refreshCurriculumLessons(state) {
+  if (!state || !Array.isArray(state.lessons)) return state
+  for (const lesson of state.lessons) {
+    if (!lesson || String(lesson.id).startsWith('ai-') || lesson.generatedBy === 'ai') continue
+    const subject = getSubject(lesson.subjectId)
+    const found = findCurriculumLesson(subject, lesson.id)
+    if (!found) continue
+    const rebuilt = buildLessonRecord(subject, found.module, found.spec, lesson.level, lesson.studentId, lesson.courseId, lesson.order, lesson.scheduledDate)
+    for (const field of ['title', 'goal', 'concepts', 'sections', 'keyPoints', 'vocab', 'listening', 'speaking', 'practice', 'durationMin']) {
+      if (JSON.stringify(lesson[field]) !== JSON.stringify(rebuilt[field])) lesson[field] = rebuilt[field]
+    }
+  }
+  return state
 }
 
 export function outlineFor(subjectId, level, trackIds = []) {
@@ -899,6 +1122,31 @@ export function todayLesson(state, studentId) {
   return lessons.find(lesson => lesson.scheduledDate <= today) || lessons[0] || null
 }
 
+/**
+ * Remove one student profile together with their courses, lessons, attempts and
+ * events. Returns a new state; the active student falls back to another one.
+ */
+export function deleteStudent(state, studentId) {
+  if (!state || !studentId) return state
+  const students = (state.students || []).filter(item => item.id !== studentId)
+  const courses = (state.courses || []).filter(item => item.studentId !== studentId)
+  const courseIds = new Set(courses.map(item => item.id))
+  const lessons = (state.lessons || []).filter(item => item.studentId !== studentId && courseIds.has(item.courseId))
+  const attempts = (state.attempts || []).filter(item => item.studentId !== studentId)
+  const events = (state.events || []).filter(item => item.studentId !== studentId)
+  const activeStudentId = state.activeStudentId === studentId ? (students[0]?.id || null) : state.activeStudentId
+  return {
+    ...state,
+    students,
+    courses,
+    lessons,
+    attempts,
+    events,
+    activeStudentId,
+    seeded: students.length ? state.seeded : false,
+  }
+}
+
 export function studentCourses(state, studentId) {
   return state.courses.filter(course => course.studentId === studentId)
 }
@@ -970,7 +1218,7 @@ export function createDemoState() {
     demo: true,
     minutesPerDay: 40,
     weekdays: [1, 3, 5, 6],
-    profile: defaultStudentProfile({ english: 2, math: 1 }),
+    profile: defaultStudentProfile({ english: 0, math: 0 }),
   })
   const state = {
     version: APP_VERSION,
@@ -987,10 +1235,10 @@ export function createDemoState() {
   const english = createCourse({
     studentId: student.id,
     subjectId: 'english',
-    level: 2,
-    goal: student.goal,
-    summary: '根据 B1 测评结果生成：先稳住日常表达，再加强听力与口语。',
-    placement: { score: 63, level: 2, date: dateKey(new Date()) },
+    level: 0,
+    goal: '从字母和发音开始，先敢说第一句完整的英语。',
+    summary: '示例课程：从零基础起步（字母、元音辅音、拼读、第一句话），不会一上来做长句和连读。',
+    placement: { score: 0, level: 0, date: dateKey(new Date()) },
     settings: { weekdays: student.weekdays, startDate: dateKey(addDays(new Date(), -9)) },
   })
   state.courses.push(english.course)

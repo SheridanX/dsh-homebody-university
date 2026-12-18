@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  APP_VERSION, createBookCourse, createCourse, createDemoState, createStudent, recordAttempt, studentCourses,
-  studentStats, todayLesson, courseProgress, currentLesson, appendWebModule, dateKey, formatDateCN, getSubject, uid,
+  APP_VERSION, createBookCourse, createCourse, createCourseFromOutline, createDemoState, createStudent, recordAttempt, studentCourses,
+  studentStats, todayLesson, courseProgress, currentLesson, appendWebModule, dateKey, formatDateCN, getSubject, uid, refreshCurriculumLessons, deleteStudent as deleteStudentFromState,
 } from '../engine.js'
 import { createPersistence } from './store.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
@@ -9,9 +9,12 @@ import { Avatar, Badge, Button, IconButton, Modal, Toast, cx } from './common.js
 import { TodayView } from './TodayView.jsx'
 import { CatalogView } from './CatalogView.jsx'
 import { CalendarView } from './CalendarView.jsx'
+import { PlanView } from './PlanView.jsx'
+import { OutlineView } from './OutlineView.jsx'
 import { ProfileView } from './ProfileView.jsx'
 import { BooksView } from './BooksView.jsx'
 import { SettingsView } from './SettingsView.jsx'
+import { TtsSetupModal } from './TtsSetupModal.jsx'
 import { LessonView } from './LessonView.jsx'
 import { PlanWizard } from './PlanWizard.jsx'
 import { AboutDialog } from './AboutDialog.jsx'
@@ -27,6 +30,8 @@ export function useApp() {
 const NAV = [
   { id: 'today', icon: 'home', key: 'today' },
   { id: 'catalog', icon: 'library', key: 'catalog' },
+  { id: 'plan', icon: 'target', key: 'plan' },
+  { id: 'outline', icon: 'list', key: 'outline' },
   { id: 'calendar', icon: 'calendar', key: 'calendar' },
   { id: 'profile', icon: 'user', key: 'profile' },
   { id: 'books', icon: 'book', key: 'books' },
@@ -37,7 +42,7 @@ function normalizeState(raw) {
   if (!raw || typeof raw !== 'object') return null
   const students = Array.isArray(raw.students) ? raw.students : []
   const active = students.some(student => student.id === raw.activeStudentId) ? raw.activeStudentId : (students[0]?.id || null)
-  return {
+  const next = {
     version: APP_VERSION,
     activeStudentId: active,
     students,
@@ -49,6 +54,10 @@ function normalizeState(raw) {
     createdAt: raw.createdAt || new Date().toISOString(),
     seeded: raw.seeded === true,
   }
+  // Keep built-in lessons in sync with the shipped curriculum (content fixes,
+  // zero-beginner rewrites); AI and book lessons are untouched.
+  refreshCurriculumLessons(next)
+  return next
 }
 
 function downloadJson(data, filename) {
@@ -200,6 +209,19 @@ export function App({ t, lang = 'zh' }) {
         settings: payload.settings,
         minutes: payload.sessionMinutes,
       })
+    } else if (payload.aiOutline) {
+      // AI assessment path: the LLM outline is authoritative, no web module.
+      built = createCourseFromOutline({
+        studentId: student.id,
+        subjectId: payload.subjectId,
+        level: payload.level,
+        trackIds: payload.trackIds || [],
+        goal: payload.goal,
+        outline: payload.aiOutline,
+        placement: payload.placement || null,
+        starter: payload.starter === true,
+        settings: payload.settings,
+      })
     } else {
       built = createCourse({
         studentId: student.id,
@@ -257,6 +279,13 @@ export function App({ t, lang = 'zh' }) {
   const switchStudent = useCallback((id) => {
     applyState(prev => ({ ...prev, activeStudentId: id }))
   }, [applyState])
+
+  const deleteStudent = useCallback((id) => {
+    if (!id) return
+    applyState(prev => deleteStudentFromState(prev, id))
+    setWizard(null)
+    navigate('today')
+  }, [applyState, navigate])
 
   const updateStudent = useCallback((id, patch) => {
     applyState(prev => ({
@@ -415,7 +444,7 @@ export function App({ t, lang = 'zh' }) {
   const value = {
     t, lang, state, student, stats, courses, today, books, mode, saveStatus, route,
     navigate, openLesson, submitAttempt, nextLessonId, createPlan, setWizard, wizard,
-    addStudent, switchStudent, updateStudent, uploadBook, deleteBook, exportData, importData,
+    addStudent, switchStudent, updateStudent, deleteStudent, uploadBook, deleteBook, exportData, importData,
     removeDemo, resetAll, notify, persistence, applyState, setBooks,
   }
 
@@ -534,6 +563,8 @@ export function App({ t, lang = 'zh' }) {
           <main className="lc-main">
             {route.name === 'today' ? <TodayView /> : null}
             {route.name === 'catalog' ? <CatalogView /> : null}
+            {route.name === 'plan' ? <PlanView /> : null}
+            {route.name === 'outline' ? <OutlineView /> : null}
             {route.name === 'calendar' ? <CalendarView /> : null}
             {route.name === 'profile' ? <ProfileView /> : null}
             {route.name === 'books' ? <BooksView /> : null}
@@ -548,6 +579,7 @@ export function App({ t, lang = 'zh' }) {
         {wizard?.mode === 'student' ? (
           <StudentDialog onClose={() => setWizard(null)} onCreate={(input) => { addStudent(input); setWizard(null) }} />
         ) : null}
+        {!loading && state ? <TtsSetupModal notify={notify} onClose={() => undefined} /> : null}
         <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
         <Toast toast={toast} onClose={() => setToast(null)} />
       </div>

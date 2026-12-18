@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Homebody University",
-    "description": "Installs as “Homebody University” in the left sidebar. Placement assessment, daily lesson plans, instant homework grading, and mastery tracking. Includes student profiles, a course catalog, calendar, book import, and English listening and speaking practice. Records are stored locally and can be exported. Books support TXT/MD/DOCX/EPUB; PDF extraction is not available. Real-time voice dialogue is not implemented; speaking uses system speech recognition or recorded self-check.",
+    "description": "Homebody University 0.6.0: adaptive assessment (English, math, programming) with explicit level standards and topic coverage. Describe your background (role, stack, goals) and items rotate across topics — C++ covers pointers/memory, classes and access, STL, templates, concurrency and IO, plus a domain topic inferred from your background (Qt, game dev, server, embedded…). Each level lists what it can and cannot do; passing a topic retests it one level higher, and the outline is built around weak topics.",
     "detail": "docs/DETAIL.en.md"
   }
 }

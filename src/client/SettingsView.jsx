@@ -3,11 +3,12 @@ import { useApp } from './App.jsx'
 import { Icon } from './icons.jsx'
 import { Badge, Button, SectionTitle, cx } from './common.jsx'
 import { neuralTtsStatus } from './neuralTts.js'
+import { VoiceSettings } from './VoiceSettings.jsx'
 
 const WEEKDAY_OPTIONS = [{ id: 1, label: '一' }, { id: 2, label: '二' }, { id: 3, label: '三' }, { id: 4, label: '四' }, { id: 5, label: '五' }, { id: 6, label: '六' }, { id: 7, label: '日' }]
 
 export function SettingsView() {
-  const { t, state, student, books, mode, saveStatus, exportData, importData, resetAll, removeDemo, updateStudent, notify, persistence } = useApp()
+  const { t, state, student, books, mode, saveStatus, exportData, importData, resetAll, removeDemo, deleteStudent, updateStudent, notify, persistence } = useApp()
   const [tts, setTts] = useState({ available: false, checking: true })
   useEffect(() => { let alive = true; neuralTtsStatus(persistence).then(status => { if (alive) setTts({ ...status, checking: false }) }).catch(() => { if (alive) setTts({ available: false, checking: false }) }); return () => { alive = false } }, [persistence])
   const inputRef = useRef(null)
@@ -94,22 +95,22 @@ export function SettingsView() {
         <section className="lc-card lc-settings-card">
           <SectionTitle title="听力和口语" subtitle="本地神经语音 + 浏览器识别" icon="mic" />
           <div className="lc-capability-row">
-            <div><strong>听力播放</strong><p>优先使用本地 Kokoro-82M（ONNX、CPU，Apache 2.0）神经语音，支持音色和语速；服务未启动时回退系统语音。文字不会上传。</p></div>
-            <Badge tone={tts.available ? 'green' : 'amber'}>{tts.checking ? '检测中' : tts.available ? 'Kokoro 已就绪' : '系统语音'}</Badge>
-          </div>
-          <div className="lc-capability-row">
-            <div><strong>口语自动评分</strong><p>依赖浏览器或桌面壳的语音识别服务。可用时识别目标句并比对；不可用时仍可录音回放和自评。</p></div>
+            <div><strong>口语自动评分</strong><p>依赖浏览器或桌面壳的语音识别服务。可用时识别你的口语并转成文字；不可用时仍可录音回放和自评。</p></div>
             <Badge tone="amber">视环境而定</Badge>
           </div>
           <div className="lc-settings-note"><Icon name="info" size={14} /> 当前版本不做实时语音对话，也不会把录音上传到第三方。</div>
         </section>
 
+        <VoiceSettings notify={notify} />
+
         <section className="lc-card lc-settings-card lc-danger-card">
           <SectionTitle title={t('danger')} subtitle="这些操作会改变本地数据" icon="info" />
-          {student?.demo || state.students.some(item => item.demo) ? (
+          {student ? (
             <div className="lc-danger-row">
-              <div><strong>{t('removeDemo')}</strong><p>删除示例学生和它的全部课程、作业记录。</p></div>
-              <Button variant="ghost" onClick={() => { if (window.confirm('确定删除示例档案及其学习数据吗？')) removeDemo() }}>删除示例</Button>
+              <div><strong>删除当前学生档案</strong><p>删除「{student.name}」及其课程、课时、作业和学习记录，不可恢复。</p></div>
+              <Button variant="danger" onClick={() => {
+                if (window.confirm('确定删除「' + student.name + '」的档案吗？该学生的课程、课时、作业和学习记录都会删除，且不可恢复。')) deleteStudent(student.id)
+              }}>删除档案</Button>
             </div>
           ) : null}
           <div className="lc-danger-row">

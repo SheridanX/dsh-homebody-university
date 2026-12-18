@@ -149,6 +149,7 @@ export const LESSON_CSS = String.raw`/* Lesson workspace */
 .lc-option > span:nth-child(2) { flex: 1; }
 .lc-short-answer textarea { width: 100%; min-height: 62px; padding: 7px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); outline: 0; font-size: 10.5px; line-height: 1.55; resize: vertical; }
 .lc-short-answer textarea:focus { border-color: var(--dsw-alias-border-selected); }
+.lc-short-answer textarea.is-code { min-height: 140px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; line-height: 1.6; tab-size: 2; white-space: pre; }
 .lc-short-meta { margin-top: 6px; padding: 6px 7px; border-radius: 7px; background: var(--dsw-alias-bg-module-platform); }
 .lc-short-meta span { color: var(--dsw-alias-label-tertiary); font-size: 8.5px; }
 .lc-short-meta p { margin: 1px 0 0; font-size: 10px; line-height: 1.5; }
