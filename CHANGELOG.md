@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.2] - 2026-12-19
+
+### Fixed
+- Opening any lesson crashed with `ReferenceError: codeSubject is not defined`
+  because `QuizPanel` used `codeSubject` without receiving it. `LessonView` now
+  passes `codeSubject={subject.id === 'programming'}` and `QuizPanel` destructures
+  it, restoring lesson pages for English, math and programming.
+- Added a client regression test for the `codeSubject` hand-off.
+
 ## [0.7.1] - 2026-12-19
 
 ### Changed

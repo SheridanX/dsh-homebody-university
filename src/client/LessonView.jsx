@@ -137,6 +137,7 @@ export function LessonView({ lessonId }) {
             answered={answered}
             total={quiz.length}
             hasNext={Boolean(next)}
+            codeSubject={subject.id === 'programming'}
           />
         </aside>
       </div>
@@ -453,7 +454,7 @@ function SpeakingBlock({ task }) {
   )
 }
 
-function QuizPanel({ lesson, answers, setAnswers, submitted, result, remediation, onSubmit, onRetry, onNext, onRemediation, onToggleExplain, showExplain, answered, total, hasNext }) {
+function QuizPanel({ lesson, answers, setAnswers, submitted, result, remediation, onSubmit, onRetry, onNext, onRemediation, onToggleExplain, showExplain, answered, total, hasNext, codeSubject }) {
   const canSubmit = answered >= total && total > 0
   return (
     <div className="lc-quiz-card">
