@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-19
+
+### Added
+- Topic-aware “why” copy for the local quick guide when the model is not
+  available: name mangling/dunder attributes, exceptions, threads/concurrency,
+  file IO and pointers/memory each explain the real problem, where it is used
+  and what the learner can do afterwards. The same helper backs the Host
+  fallback scene.
+
 ## [0.9.0] - 2026-12-19
 
 ### Changed

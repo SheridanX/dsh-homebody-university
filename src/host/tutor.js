@@ -8,6 +8,7 @@
  */
 
 import { completeJson } from './llm.js'
+import { deriveWhy } from '../data/lessonWhy.js'
 
 const SUBJECT_LABEL = { english: '英语', math: '数学', programming: '编程' }
 const ALLOWED_TONES = new Set(['key', 'tip', 'warn'])
@@ -192,27 +193,16 @@ export function whyFor(ctx = {}, raw = {}) {
   const student = ctx.student || {}
   const profile = student.profile || {}
   const module = moduleFor(ctx)
-  const project = clip(module?.project, 240) || clip(course.modules?.find?.(item => item.project)?.project, 240)
+  const project = clip(module?.project, 240) || clip((course.modules || []).find(item => item.project)?.project, 240)
   const interests = clip(profile.interests, 200)
   const goal = clip(student.goal || profile.background, 200) || clip(course.goal, 200)
-  const concept = clip(lesson.concepts?.[0]?.name, 60) || clip(lesson.title, 80)
   const rawWhy = raw && typeof raw === 'object' ? raw : {}
-
-  const background = clip(rawWhy.background || rawWhy.why, 520) || [
-    '这一课不是凭空来的。',
-    project ? '它是你要做的项目「' + project + '」里会用到的一块。' : '',
-    interests ? '和你想做的「' + interests + '」直接相关。' : '',
-    '不把它弄明白，后面读到「' + concept + '」相关的代码或场景时很容易卡住。',
-  ].filter(Boolean).join('')
-
-  const use = clip(rawWhy.use || rawWhy.usage, 420) || [
-    project ? '学完以后，你会把它用在「' + project + '」里。' : '学完以后，你会在真实项目或下一节课里用到它。',
-    goal ? '它服务于你的目标：' + goal + '。' : '它不是考试知识点，而是解决问题时会反复用到的工具。',
-  ].join('')
-
-  const outcome = clip(rawWhy.outcome || rawWhy.result, 320) || ('学完这一课，你能用自己的话解释「' + concept + '」，知道它在什么场景下会用到，并能动手试一次。')
-
-  return { background, use, outcome }
+  const derived = deriveWhy({ lesson, course, student, module, project, interests, goal })
+  return {
+    background: clip(rawWhy.background || rawWhy.why, 520) || derived.background,
+    use: clip(rawWhy.use || rawWhy.usage, 420) || derived.use,
+    outcome: clip(rawWhy.outcome || rawWhy.result, 320) || derived.outcome,
+  }
 }
 
 function defaultInteractive(ctx) {

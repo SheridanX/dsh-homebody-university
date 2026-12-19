@@ -3,6 +3,7 @@ import { RichText } from './richText.jsx'
 import { highlightLines } from './highlight.js'
 import { Icon } from './icons.jsx'
 import { Button, cx } from './common.jsx'
+import { deriveWhy } from '../data/lessonWhy.js'
 
 /* ------------------------------------------------------------------ */
 /* Code                                                                */
@@ -313,18 +314,7 @@ export function buildLocalScene({ lesson, course, student } = {}) {
   const interests = profile.interests || ''
   const goal = student?.goal || course?.goal || ''
   const conceptName = lesson.concepts?.[0]?.name || lesson.title
-  const why = {
-    background: [
-      '这一课要解决的是「' + lesson.title + '」背后的实际问题。',
-      project ? '它是项目「' + project + '」里会用到的一块。' : '',
-      interests ? '和你想做的「' + interests + '」有关。' : '',
-      '如果不弄明白，读到相关代码或场景时很容易卡住。',
-    ].filter(Boolean).join(''),
-    use: project
-      ? '学完以后，你会把它用在「' + project + '」里；不只是考试题。'
-      : '学完以后，你会在真实项目或下一节课里用到它。',
-    outcome: '学完这一课，你能用自己的话解释「' + conceptName + '」，知道它在什么场景下会用到，并能动手试一次。',
-  }
+  const why = deriveWhy({ lesson, course, student, module, project, interests, goal })
   const blocks = []
   const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 4) : []
   for (const concept of concepts) {
