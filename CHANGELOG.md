@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-12-19
+
+### Fixed
+- After the AI assessment report generates an outline, “继续到排期” now jumps
+  directly to the schedule step instead of showing the outline confirmation a
+  second time. The next click on “生成学习计划” creates the course.
+- Added a second “继续到排期” call-to-action below the outline plus a clear hint
+  explaining that the course is written only after pressing “生成学习计划”.
+- A completed Python assessment session’s outline was used to create its course
+  in the local profile so the existing 8-question result is not lost.
+
 ## [0.6.1] - 2026-12-18
 
 ### Fixed

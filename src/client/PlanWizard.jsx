@@ -94,7 +94,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
   useEffect(() => {
     if (!aiOutline || aiOutline === aiOutlineRef.current) return
     aiOutlineRef.current = aiOutline
-    setStep('outline')
+    setStep(prev => prev === 'schedule' ? 'schedule' : 'outline')
   }, [aiOutline])
   const slots = previewSlots(startDate, weekdays, Math.min(6, estimated))
 
@@ -201,8 +201,10 @@ export function PlanWizard({ initial, onClose, onCreate }) {
       setOutlineState({ loading: true, loaded: false, error: '', note: '' })
       void loadOutline(subjectId, nextLevel)
     }
-    // The wizard stays open; only the step changes. Duplicate calls are safe.
-    setStep('outline')
+    // The report already showed the outline. When an AI outline exists, jump
+    // straight to scheduling so the next click generates the course; only the
+    // built-in fallback needs the outline confirmation step.
+    setStep(nextOutline ? 'schedule' : 'outline')
   }
 
   const fallbackToBuiltinTest = () => {

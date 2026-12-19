@@ -1734,6 +1734,15 @@ export function AssessmentView({
       {busy === 'outline' ? <LoadingBlock label={t('aiGeneratingOutline')} skeleton /> : null}
       {!outline && busy !== 'outline' ? <p className="lc-ai-report-note">{t('aiEndedHint')}</p> : null}
       {outline ? <OutlineCard outline={outline} t={t} /> : null}
+      {outline ? (
+        <div className="lc-ai-report-next">
+          <div>
+            <strong>{t('aiOutlineNextTitle')}</strong>
+            <p>{t('aiOutlineNextHint')}</p>
+          </div>
+          <Button icon="calendar" onClick={() => completeAtChosenLevel(outline)}>{t('aiContinueToSchedule')}</Button>
+        </div>
+      ) : null}
       <div className="lc-ai-composer-ended">
         <Icon name="check" size={15} />
         <div><strong>{t('aiEnded')}</strong><span>{t('aiEndedHint')}</span></div>

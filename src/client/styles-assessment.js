@@ -597,4 +597,9 @@ export const ASSESSMENT_CSS = String.raw`
   font-size: 12.5px; line-height: 1.5;
 }
 .lc-ai-appeal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.lc-ai-report-next { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px 0 10px; padding: 12px 14px; border: 1px solid var(--dsw-alias-border-selected); border-radius: 12px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 6%, transparent); }
+.lc-ai-report-next > div { min-width: 0; }
+.lc-ai-report-next strong { display: block; font-size: 12.5px; }
+.lc-ai-report-next p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary); font-size: 10px; line-height: 1.55; }
+.lc-ai-report-next .lc-btn { flex: 0 0 auto; }
 `
