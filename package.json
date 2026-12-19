@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-homebody-university",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
-  "description": "家里蹲大学（0.7.0）：先了解学生本人（身份、兴趣、目标、学习方式），再通过教练对话 + 小尝试校准水平，按兴趣与项目生成课程路线（英语/数学/编程）。",
+  "description": "家里蹲大学（0.7.1）：先了解学生本人（身份、兴趣、目标、学习方式），再通过教练对话 + 小尝试校准水平，按兴趣与项目生成课程路线（英语/数学/编程）。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-19
+
+### Changed
+- Clarified the finish hint and assessment copy: three small tries are enough to
+  organise the profile; it is not an exam and can be stopped at any time.
+- Added a regression test for discovery prompts, “I don’t know” grading and
+  module-project preservation.
+
 ## [0.7.0] - 2026-12-19
 
 ### Changed

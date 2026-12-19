@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createAssessmentService, ensureFoundation, itemTargetCefr, publicItem, publicSession, testing as assessmentTesting } from '../src/host/assessment.js'
 import { extractJsonObject, completeJson } from '../src/host/llm.js'
+import { gradePrompt, outlinePrompt } from '../src/host/prompts.js'
+import { createCourseFromOutline } from '../src/engine.js'
 
 const COACH_REPLY = '好的，我们先聊聊。**Where did you go last weekend?**'
 
@@ -216,6 +218,41 @@ test('assessment flow: coach turn, item, grading, verdict, outline', async () =>
   const loaded = await service.getSession(session.id)
   assert.equal(loaded.status, 'outline')
   assert.equal(loaded.verdict.overall, 'B1')
+})
+
+
+test('assessment prompts frame discovery, allow “I don’t know”, and keep module projects', async () => {
+  const service = createAssessmentService({ store: fakeStore(), llm: fakeLlm() })
+  const session = await service.createSession({
+    subject: 'programming', tracks: ['python'], goal: '做一个小游戏',
+    background: '在职后端，想用 Python 做小工具', level: 1, student: { name: 'Jay' },
+  })
+  const grade = gradePrompt(session, {
+    cefr: 'A2', skill: 'syntax', title: '变量',
+    questions: [{ id: 'q1', prompt: 'x 的值？', kind: 'choice', options: ['1', '2'], answerKey: '1' }],
+  }, { q1: "I don't know" })
+  assert.match(grade, /I don't know/)
+  assert.match(grade, /还没接触/)
+  const outline = outlinePrompt(session, { overall: '入门', summary: '基础可用', dimensions: [], gaps: [], strengths: [], studyAdvice: [] })
+  assert.match(outline, /"project"/)
+  assert.match(outline, /项目/)
+  const built = createCourseFromOutline({
+    subjectId: 'programming', level: 1, trackIds: ['python'], studentId: 's1', goal: '做一个小游戏',
+    outline: {
+      title: 'Python 小工具', diagnosis: '基础可用',
+      modules: [{
+        title: '从脚本到小工具', goal: '写出第一个小工具', project: '做一个命令行待办工具', weeks: 2,
+        lessons: [{
+          title: '读写文件', focus: '读写', outcome: '保存待办',
+          concepts: [{ name: 'open', summary: '打开文件', example: 'open("todo.txt", "w")' }],
+          practice: [{ kind: 'short', prompt: '把待办写进文件', answer: 'open', explain: '用 open' }],
+        }],
+      }],
+    },
+  })
+  assert.equal(built.course.modules[0].project, '做一个命令行待办工具')
+  assert.equal(built.course.aiOutline.modules[0].project, '做一个命令行待办工具')
+  assert.equal(built.lessons.length, 1)
 })
 
 test('assessment rejects a second answer for the same item', async () => {
