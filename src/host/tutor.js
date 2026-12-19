@@ -24,7 +24,7 @@ function blockText(value, max) {
 }
 
 function safeExpression(raw) {
-  const expression = clip(raw, 80)
+  const expression = clip(raw, 80).replace(/^\s*(?:f\s*\(\s*x\s*\)|y)\s*=\s*/i, '')
   if (!expression || !/^[0-9xX+\-*/().\s^,a-zA-Z]+$/.test(expression)) return ''
   if (!/[xX]/.test(expression) && !/^[0-9+\-*/().\s^]+$/.test(expression)) return ''
   const stripped = expression

@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-12-19
+
+### Fixed
+- Interactive function plots now accept `f(x) = x*x` / `y = ...` prefixes and
+  implicit multiplication such as `2x`, in addition to `x*x`, `x^2` and
+  `sin(x)`; the Host validator matches the browser evaluator.
+
 ## [0.8.0] - 2026-12-19
 
 ### Changed

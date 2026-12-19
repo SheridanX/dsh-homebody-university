@@ -31,10 +31,11 @@ function CodeBlock({ code, language, caption }) {
 /* Interactive: drag x → f(x)                                          */
 /* ------------------------------------------------------------------ */
 
-const MATH_NAMES = new Set(['sin', 'cos', 'tan', 'sqrt', 'abs', 'log', 'exp', 'pow', 'min', 'max', 'pi', 'e', 'x'])
-
 function compileExpression(expression) {
-  let source = String(expression || '').replace(/Math\./g, '').replace(/π/g, 'pi').replace(/\^/g, '**')
+  let source = String(expression || '')
+    .replace(/^\s*(?:f\s*\(\s*x\s*\)|y)\s*=\s*/i, '')
+    .replace(/Math\./g, '').replace(/π/g, 'pi').replace(/\^/g, '**')
+    .replace(/(\d)\s*([xX])/g, '$1*$2')
   if (!/^[0-9xX+\-*/().\s^,a-zA-Z]+$/.test(source)) return null
   const stripped = source.replace(/\b(sin|cos|tan|sqrt|abs|log|exp|pow|min|max|pi|e|x|X)\b/g, '')
   if (/[a-zA-Z]/.test(stripped)) return null
