@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.2] - 2026-12-19
+
+### Added
+- Local fallback scenes now use human, question-shaped titles for common
+  programming topics (for example “为什么类里的 __x 在类外读不到？”) and a
+  plain-language “先用人话讲” paragraph before the raw textbook concepts. The
+  same plain framing is used by the Host fallback when the model is down.
+
 ## [0.9.1] - 2026-12-19
 
 ### Added

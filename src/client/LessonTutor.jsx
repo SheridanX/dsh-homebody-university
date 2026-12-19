@@ -3,7 +3,7 @@ import { RichText } from './richText.jsx'
 import { highlightLines } from './highlight.js'
 import { Icon } from './icons.jsx'
 import { Button, cx } from './common.jsx'
-import { deriveWhy } from '../data/lessonWhy.js'
+import { deriveWhy, humanTitleFor } from '../data/lessonWhy.js'
 
 /* ------------------------------------------------------------------ */
 /* Code                                                                */
@@ -314,8 +314,10 @@ export function buildLocalScene({ lesson, course, student } = {}) {
   const interests = profile.interests || ''
   const goal = student?.goal || course?.goal || ''
   const conceptName = lesson.concepts?.[0]?.name || lesson.title
-  const why = deriveWhy({ lesson, course, student, module, project, interests, goal })
+  const derived = deriveWhy({ lesson, course, student, module, project, interests, goal })
+  const why = { background: derived.background, use: derived.use, outcome: derived.outcome }
   const blocks = []
+  if (derived.plain) blocks.push({ type: 'text', markdown: '**先用人话讲**：' + derived.plain })
   const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 4) : []
   for (const concept of concepts) {
     if (concept.summary) blocks.push({ type: 'text', markdown: '**' + (concept.name || '概念') + '**\n' + concept.summary })
@@ -333,7 +335,7 @@ export function buildLocalScene({ lesson, course, student } = {}) {
   }
   if (!blocks.length) blocks.push({ type: 'text', markdown: lesson.goal || '先看这一课的目标和知识点。' })
   return {
-    title: lesson.title || '这一课',
+    title: humanTitleFor(lesson) || lesson.title || '这一课',
     lead: '先别急着背术语。这一课我们先把“为什么需要它、你能拿它做什么”说清楚，再看具体例子。',
     why,
     blocks,

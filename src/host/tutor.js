@@ -8,7 +8,7 @@
  */
 
 import { completeJson } from './llm.js'
-import { deriveWhy } from '../data/lessonWhy.js'
+import { deriveWhy, humanTitleFor } from '../data/lessonWhy.js'
 
 const SUBJECT_LABEL = { english: '英语', math: '数学', programming: '编程' }
 const ALLOWED_TONES = new Set(['key', 'tip', 'warn'])
@@ -205,6 +205,18 @@ export function whyFor(ctx = {}, raw = {}) {
   }
 }
 
+function plainFor(ctx = {}) {
+  const lesson = ctx.lesson || {}
+  const course = ctx.course || {}
+  const student = ctx.student || {}
+  const profile = student.profile || {}
+  const module = moduleFor(ctx)
+  const project = clip(module?.project, 240) || clip((course.modules || []).find(item => item.project)?.project, 240)
+  const interests = clip(profile.interests, 200)
+  const goal = clip(student.goal || profile.background, 200) || clip(course.goal, 200)
+  return deriveWhy({ lesson, course, student, module, project, interests, goal }).plain || ''
+}
+
 function defaultInteractive(ctx) {
   if (ctx.subjectId === 'math') {
     return {
@@ -273,6 +285,8 @@ export function normalizeScene(raw, ctx = {}) {
 export function fallbackScene(ctx = {}) {
   const lesson = ctx.lesson || {}
   const blocks = []
+  const plain = plainFor(ctx)
+  if (plain) blocks.push({ type: 'text', markdown: '**先用人话讲**：' + plain })
   const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 4) : []
   for (const concept of concepts) {
     const summary = clip(concept.summary, 700)
@@ -292,8 +306,8 @@ export function fallbackScene(ctx = {}) {
   const sources = Array.isArray(ctx.sources) ? ctx.sources : []
   if (sources.length) blocks.push({ type: 'sources', items: sources.slice(0, 4).map(source => ({ title: clip(source.title, 140), url: clip(source.url, 400), note: clip(source.summary, 220) })) })
   return {
-    title: clip(lesson.title, 120) || '本课微课',
-    lead: clip(lesson.goal, 500) || '这一课我们围绕大纲里的目标，先把关键概念弄明白，再动手试一试。',
+    title: humanTitleFor(lesson) || clip(lesson.title, 120) || '本课微课',
+    lead: '先别急着背术语。这一课我们先把“为什么需要它、你能拿它做什么”说清楚，再看具体例子。',
     why: whyFor(ctx),
     blocks,
     takeaways: points.slice(0, 4),
