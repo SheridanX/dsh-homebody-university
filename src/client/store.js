@@ -488,6 +488,24 @@ export function createPersistence() {
   }
 
   /**
+   * Ask the Host to design this lesson live from the outline, learner profile
+   * and a few web sources. Returns a validated interactive scene.
+   */
+  async function lessonScene(input = {}) {
+    requireHost()
+    return api('/lesson/scene', {
+      method: 'POST',
+      body: JSON.stringify({
+        lessonId: input.lessonId || '',
+        lesson: input.lesson || null,
+        course: input.course || null,
+        student: input.student || null,
+        force: input.force === true,
+      }),
+    })
+  }
+
+  /**
    * Ask the lesson tutor a question. The Host grounds the answer in the lesson
    * payload, so the browser only sends the visible course text plus the recent
    * conversation.
@@ -499,6 +517,8 @@ export function createPersistence() {
       headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
       body: JSON.stringify({
         lesson: input.lesson || null,
+        outline: String(input.outline || ''),
+        sources: Array.isArray(input.sources) ? input.sources : [],
         history: Array.isArray(input.history) ? input.history : [],
         question: String(input.question ?? ''),
       }),
@@ -583,6 +603,6 @@ export function createPersistence() {
   return {
     probe, load, saveState, saveBook, getBook, deleteBook, exportAll, importAll, extractBookFile,
     fetchSyllabus, fetchUrl, ttsStatus, ttsUrl, sttStatus, sttPrepare, sttTranscribe, getPluginInfo, getMode, getLastError,
-    startAssessment, getAssessment, startTest, assessmentMessage, lessonChat, nextAssessmentItem, answerAssessmentItem, appealAssessmentItem, requestVerdict, requestOutline,
+    startAssessment, getAssessment, startTest, assessmentMessage, lessonChat, lessonScene, nextAssessmentItem, answerAssessmentItem, appealAssessmentItem, requestVerdict, requestOutline,
   }
 }

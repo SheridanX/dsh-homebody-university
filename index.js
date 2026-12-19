@@ -14,6 +14,7 @@ import { lookup } from 'node:dns/promises'
 import { fileURLToPath } from 'node:url'
 import { TtsService } from './tts.js'
 import { createLlm, LlmUnavailableError } from './src/host/llm.js'
+import { createTutorService, fallbackScene } from './src/host/tutor.js'
 import { createAssessmentService, AssessmentError, publicItem, publicSession } from './src/host/assessment.js'
 
 export const inject = ['webServer']
@@ -707,13 +708,15 @@ function requireAssessment(deps) {
 /* ------------------------------------------------------------------ */
 
 const TUTOR_SYSTEM = [
-  '你是「家里蹲大学」的课程助教，面对一位正在自学的中文母语学生。',
+  '你是「家里蹲大学」的课程导师，面对一位正在自学的中文母语学生。你正在和这位学生一对一聊天，陪他把这一课真正搞懂，而不是丢给他一份答案。',
   '规则：',
-  '- 只依据下面这门课的内容回答。课程里没有的事实不要编造；不确定就直说「课里没讲，我按常识补一句」。',
-  '- 用简体中文解释，必要时给出英文例句并注明中文意思。',
-  '- 学生说哪里没看懂时：先一句话说结论，再拆成步骤，最后给一个小例子。',
-  '- 不要整段复述课文；贴近学生的问题，控制在 150 字以内，分成 2–4 个短段落或要点。',
-  '- 不要输出 Markdown 标题、代码围栏、表格；不要评判或催促学生。',
+  '- 先接住学生的话：他哪里卡住、怎么想的。可以用一句“我猜你是卡在……”开头，再给直觉、例子或步骤。',
+  '- 以给定的大纲、本课知识点和网络资料为依据；资料里没有的事实不要编造，不确定就直说。可以引用提供的来源 URL，但不要编造链接。',
+  '- 用简体中文解释；英文例句/代码/数学式保持原样。可以用短 Markdown：**粗体**、项目符号、行内 `代码`、短代码块。',
+  '- 不要输出 JSON，不要写长讲义；通常控制在 200 字以内，分成 2–4 个短段落或要点。',
+  '- 学生说“不知道/没懂”时，先正常化，再用更小的例子或更具体的问题重讲；不要批评，不要连续追问。',
+  '- 如果学生问的内容和本课的互动微课有关，提醒他可以回到上面的互动块亲手试一下，再回来继续问。',
+  '- 不要评判或催促学生；不要用考试排名式语气。',
 ].join('\n')
 
 function compactLesson(lesson) {
@@ -1139,6 +1142,32 @@ async function handleApi(req, res, store, web, tts, deps = {}) {
   /* ---------------------------------------------------------------- */
   /* Lesson tutor: streamed Q&A grounded in one lesson                 */
   /* ---------------------------------------------------------------- */
+  if (route === '/lesson/scene' && method === 'POST') {
+    const body = await readJson(req)
+    const lessonId = text(body?.lessonId)
+    let result
+    if (deps.tutor && typeof deps.tutor.scene === 'function') {
+      result = await deps.tutor.scene({
+        lessonId,
+        lesson: body?.lesson || null,
+        course: body?.course || null,
+        student: body?.student || null,
+        force: body?.force === true,
+      })
+    } else {
+      result = {
+        ok: true,
+        scene: fallbackScene({ lesson: body?.lesson || {}, course: body?.course || null, student: body?.student || null, sources: [] }),
+        sources: [],
+        generatedBy: 'fallback',
+        warning: '当前环境没有 AI 模型服务，先显示本课教材。',
+        fetchedAt: new Date().toISOString(),
+      }
+    }
+    jsonResponse(res, 200, result)
+    return
+  }
+
   if (route === '/lesson/chat' && method === 'POST') {
     const body = await readJson(req)
     if (!deps.llm || !deps.llm.available()) {
@@ -1151,6 +1180,8 @@ async function handleApi(req, res, store, web, tts, deps = {}) {
       return
     }
     const lesson = compactLesson(body?.lesson)
+    const outline = text(body?.outline).slice(0, 5000)
+    const sources = (Array.isArray(body?.sources) ? body.sources : []).slice(0, 4).filter(item => item && item.url).map(item => '[' + text(item.title).slice(0, 140) + '](' + text(item.url).slice(0, 400) + ')：' + text(item.summary || item.note).slice(0, 400))
     const history = tutorHistory(body?.history)
     const abort = new AbortController()
     res.on('close', () => { if (!res.writableEnded) abort.abort(new Error('客户端已断开')) })
@@ -1162,7 +1193,11 @@ async function handleApi(req, res, store, web, tts, deps = {}) {
         content: [{ type: 'text', text: entry.text }],
       }))
       messages.push({ role: 'user', content: [{ type: 'text', text: question }] })
-      const system = lesson ? TUTOR_SYSTEM + '\n\n课程内容：\n' + lesson : TUTOR_SYSTEM
+      const parts = [TUTOR_SYSTEM]
+      if (lesson) parts.push('【本课教材】\n' + lesson)
+      if (outline) parts.push('【课程大纲与当前进度】\n' + outline)
+      if (sources.length) parts.push('【可引用的网络资料】\n' + sources.join('\n'))
+      const system = parts.join('\n\n')
       for await (const delta of deps.llm.streamText({ system, messages, maxTokens: 900, temperature: 0.4, signal: abort.signal })) {
         emitted = true
         sseSend(res, 'delta', { text: delta })
@@ -1195,6 +1230,12 @@ export function apply(ctx) {
     llm,
     log: (...args) => console.warn('[homebody-university]', ...args),
   })
+  const tutor = createTutorService({
+    store,
+    llm,
+    web: () => (typeof ctx.get === 'function' ? ctx.get('web') : undefined),
+    log: (...args) => console.warn('[homebody-university]', ...args),
+  })
   // Optional: DSH's experimental voice-input bundle mounts `speechToText`.
   // Without it the routes report unavailable and the page uses its own fallback.
   const speech = () => {
@@ -1214,6 +1255,7 @@ export function apply(ctx) {
           await handleApi(req, res, store, typeof ctx.get === 'function' ? ctx.get('web') : undefined, tts, {
             llm,
             assessment,
+            tutor,
             speech: () => (typeof ctx.get === 'function' ? ctx.get('speechToText') : undefined),
           })
         } catch (error) {
@@ -1229,4 +1271,4 @@ export function apply(ctx) {
 }
 
 /** Exported for host-side tests and advanced compositions. */
-export const testing = { LearningStore, TtsService, extractBook, chapterize, stripHtml, readZip, routeOf, handleApi, databaseRoot, isPrivateHostname, createAssessmentService, createLlm }
+export const testing = { LearningStore, TtsService, extractBook, chapterize, stripHtml, readZip, routeOf, handleApi, databaseRoot, isPrivateHostname, createAssessmentService, createTutorService, createLlm }

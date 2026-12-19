@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-homebody-university",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
-  "description": "家里蹲大学（0.7.2）：先了解学生本人（身份、兴趣、目标、学习方式），再通过教练对话 + 小尝试校准水平，按兴趣与项目生成课程路线（英语/数学/编程）。",
+  "description": "家里蹲大学（0.8.0）：先了解学生本人，再通过教练对话校准水平；每节课由 AI 导师根据大纲、学生画像和网络资料现场生成互动微课（可拖动函数图、代码步骤、对话与随堂小检查），学完后才打开右侧练习。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -39,7 +39,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/engine.test.mjs tests/host.test.mjs tests/assessment.test.mjs tests/session-resume.test.mjs tests/client-smoke.test.mjs",
+    "test": "node --test tests/engine.test.mjs tests/host.test.mjs tests/assessment.test.mjs tests/tutor.test.mjs tests/session-resume.test.mjs tests/client-smoke.test.mjs",
     "dev": "node tests/preview-server.mjs",
     "dev:host": "node tests/preview-host-server.mjs",
     "prepack": "npm run build"

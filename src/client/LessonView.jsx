@@ -3,6 +3,8 @@ import { useApp } from './App.jsx'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { Badge, Button, EmptyState, ProgressBar, ProgressRing, SubjectBadge, cx } from './common.jsx'
 import { courseProgress, getSubject } from '../engine.js'
+import { RichText } from './richText.jsx'
+import { LessonScene } from './LessonTutor.jsx'
 import { englishVoices, speakText, stopSpeech } from './speech.js'
 import { neuralTtsStatus, playNeural, stopNeural } from './neuralTts.js'
 
@@ -23,26 +25,193 @@ function similarity(target, actual) {
   return Math.round((hits / expected.size) * 100)
 }
 
+function clipTutor(value, max) {
+  return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max)
+}
+
+function compactLessonForTutor(lesson, subjectName) {
+  return {
+    id: lesson.id,
+    title: clipTutor(lesson.title, 120),
+    subject: subjectName || '',
+    goal: clipTutor(lesson.goal, 400),
+    levelLabel: clipTutor(lesson.levelLabel, 40),
+    durationMin: lesson.durationMin,
+    concepts: (Array.isArray(lesson.concepts) ? lesson.concepts : []).slice(0, 8).map(concept => ({
+      name: clipTutor(concept.name, 80), summary: clipTutor(concept.summary, 500), example: clipTutor(concept.example, 400),
+    })),
+    sections: (Array.isArray(lesson.sections) ? lesson.sections : []).slice(0, 10).map(section => ({
+      heading: clipTutor(section.heading, 100), body: clipTutor(section.body, 1000),
+      examples: (Array.isArray(section.examples) ? section.examples : []).slice(0, 4).map(example => clipTutor(example, 300)), tip: clipTutor(section.tip, 300),
+    })),
+    keyPoints: (Array.isArray(lesson.keyPoints) ? lesson.keyPoints : []).slice(0, 10).map(point => clipTutor(point, 300)),
+    vocab: (Array.isArray(lesson.vocab) ? lesson.vocab : []).slice(0, 12).map(word => ({ term: clipTutor(word.term, 60), meaning: clipTutor(word.meaning, 100) })),
+    listening: lesson.listening && lesson.listening.script ? { script: clipTutor(lesson.listening.script, 1200) } : null,
+    speaking: lesson.speaking ? { prompt: clipTutor(lesson.speaking.prompt, 300), target: clipTutor(lesson.speaking.target, 200), tips: (lesson.speaking.tips || []).slice(0, 3) } : null,
+    practice: (Array.isArray(lesson.practice) ? lesson.practice : []).slice(0, 6).map(item => ({
+      type: item.type, prompt: clipTutor(item.prompt, 300),
+      options: Array.isArray(item.options) ? item.options.map(option => clipTutor(option, 160)) : undefined,
+      answer: item.answer == null ? undefined : clipTutor(item.answer, 300), explain: clipTutor(item.explain, 240),
+    })),
+  }
+}
+
+function compactCourseForTutor(course, state) {
+  if (!course) return null
+  const lessons = Array.isArray(state?.lessons) ? state.lessons : []
+  return {
+    id: course.id,
+    title: clipTutor(course.title, 120),
+    subjectId: course.subjectId,
+    trackIds: Array.isArray(course.trackIds) ? course.trackIds : [],
+    goal: clipTutor(course.goal, 300),
+    summary: clipTutor(course.summary || course.aiOutline?.diagnosis, 400),
+    lessonIds: Array.isArray(course.lessonIds) ? course.lessonIds : [],
+    modules: (Array.isArray(course.modules) ? course.modules : []).map(module => ({
+      title: clipTutor(module.title, 100), goal: clipTutor(module.goal, 240), project: clipTutor(module.project, 300), weeks: module.weeks,
+      lessonTitles: (module.lessonIds || []).map(id => clipTutor(lessons.find(item => item.id === id)?.title, 100)).filter(Boolean),
+    })),
+    aiOutline: course.aiOutline ? {
+      diagnosis: clipTutor(course.aiOutline.diagnosis, 400),
+      principles: (course.aiOutline.principles || []).slice(0, 4).map(item => clipTutor(item, 160)),
+      studyAdvice: (course.aiOutline.studyAdvice || []).slice(0, 4).map(item => clipTutor(item, 160)),
+    } : null,
+  }
+}
+
+function compactStudentForTutor(student) {
+  if (!student) return null
+  const profile = student.profile || {}
+  return {
+    id: student.id, name: clipTutor(student.name, 40), grade: clipTutor(student.grade, 80), goal: clipTutor(student.goal, 300),
+    profile: {
+      role: clipTutor(profile.role, 200), interests: clipTutor(profile.interests, 240),
+      learningStyles: Array.isArray(profile.learningStyles) ? profile.learningStyles.slice(0, 6) : [],
+      background: clipTutor(profile.background, 600),
+    },
+  }
+}
+
+function tutorOutlineText(course, state) {
+  if (!course) return ''
+  const lessons = Array.isArray(state?.lessons) ? state.lessons : []
+  return JSON.stringify({
+    course: clipTutor(course.title, 120),
+    diagnosis: clipTutor(course.summary || course.aiOutline?.diagnosis, 400),
+    modules: (Array.isArray(course.modules) ? course.modules : []).map(module => ({
+      title: clipTutor(module.title, 100), goal: clipTutor(module.goal, 240), project: clipTutor(module.project, 300),
+      lessons: (module.lessonIds || []).map(id => clipTutor(lessons.find(item => item.id === id)?.title, 100)).filter(Boolean),
+    })),
+  }).slice(0, 4500)
+}
+
+const TUTOR_QUICK_PROMPTS = [
+  '我还是没懂，能换个更简单的例子吗？',
+  '这个知识点和我做的项目有什么关系？',
+  '给我一个马上能动手的小练习',
+  '我可能哪里理解错了？',
+]
+
 export function LessonView({ lessonId }) {
-  const { state, student, navigate, openLesson, submitAttempt, nextLessonId, notify } = useApp()
+  const { state, student, navigate, openLesson, submitAttempt, nextLessonId, notify, persistence, mode } = useApp()
   const lesson = state.lessons.find(item => item.id === lessonId)
   const course = lesson ? state.courses.find(item => item.id === lesson.courseId) : null
   const progress = course ? courseProgress(state, course) : { percent: 0, completed: 0, total: 0 }
   const subject = lesson ? getSubject(lesson.subjectId) : null
+  const hostMode = mode ? mode === 'host' : Boolean(persistence && persistence.getMode && persistence.getMode() === 'host')
   const [answers, setAnswers] = useState({})
   const [result, setResult] = useState(null)
   const [remediation, setRemediation] = useState(null)
   const [submitted, setSubmitted] = useState(false)
   const [showExplain, setShowExplain] = useState(false)
+  const [quizOpen, setQuizOpen] = useState(false)
+  const [scene, setScene] = useState(null)
+  const [sources, setSources] = useState([])
+  const [sceneLoading, setSceneLoading] = useState(true)
+  const [sceneMode, setSceneMode] = useState('')
+  const [sceneWarning, setSceneWarning] = useState('')
+  const [sceneFallback, setSceneFallback] = useState(false)
+  const [regenerating, setRegenerating] = useState(false)
+  const [chatMessages, setChatMessages] = useState([])
+  const [chatInput, setChatInput] = useState('')
+  const [chatBusy, setChatBusy] = useState(false)
+  const [chatError, setChatError] = useState('')
+  const [lastQuestion, setLastQuestion] = useState('')
   const startedAt = useRef(Date.now())
+  const chatAbortRef = useRef(null)
+  const chatScrollRef = useRef(null)
+
   useEffect(() => {
+    let alive = true
+    if (chatAbortRef.current) { try { chatAbortRef.current.abort() } catch { /* noop */ } chatAbortRef.current = null }
     setAnswers({})
     setResult(null)
     setRemediation(null)
     setSubmitted(false)
     setShowExplain(false)
+    setQuizOpen(false)
+    setScene(null)
+    setSources([])
+    setSceneLoading(true)
+    setSceneMode('')
+    setSceneWarning('')
+    setSceneFallback(false)
+    setChatMessages([])
+    setChatInput('')
+    setChatBusy(false)
+    setChatError('')
+    setLastQuestion('')
+    setRegenerating(false)
     startedAt.current = Date.now()
+    if (!lesson || !subject) { setSceneLoading(false); return () => { alive = false } }
+    if (!hostMode || !persistence || typeof persistence.lessonScene !== 'function') {
+      setSceneLoading(false)
+      setSceneFallback(true)
+      setSceneMode('static')
+      setSceneWarning('AI 导师需要 DSH 本地服务；当前显示本课教材，学完后仍可打开练习。')
+      return () => { alive = false }
+    }
+    ;(async () => {
+      try {
+        const data = await persistence.lessonScene({
+          lessonId: lesson.id,
+          lesson: compactLessonForTutor(lesson, subject.name),
+          course: compactCourseForTutor(course, state),
+          student: compactStudentForTutor(student),
+        })
+        if (!alive) return
+        if (data && data.scene) {
+          setScene(data.scene)
+          setSources(Array.isArray(data.sources) ? data.sources : [])
+          setSceneMode(data.generatedBy === 'fallback' ? 'fallback' : 'ai')
+          setSceneWarning(data.warning || '')
+          setSceneFallback(false)
+        } else {
+          setSceneFallback(true)
+          setSceneMode('static')
+          setSceneWarning('AI 没有返回微课内容，先显示本课教材。')
+        }
+      } catch (error) {
+        if (!alive) return
+        setSceneFallback(true)
+        setSceneMode('static')
+        setSceneWarning('AI 微课暂时生成失败，先显示本课教材：' + (error instanceof Error ? error.message : String(error)))
+      } finally {
+        if (alive) setSceneLoading(false)
+      }
+    })()
+    return () => { alive = false }
   }, [lessonId])
+
+  useEffect(() => () => { if (chatAbortRef.current) { try { chatAbortRef.current.abort() } catch { /* noop */ } } }, [])
+
+  useEffect(() => {
+    if (!chatMessages.length && !chatBusy && !chatError) return undefined
+    const el = chatScrollRef.current
+    if (!el) return undefined
+    const frame = requestAnimationFrame(() => { el.scrollTop = el.scrollHeight })
+    return () => cancelAnimationFrame(frame)
+  }, [chatMessages, chatBusy, chatError])
 
   if (!lesson) {
     return <div className="lc-page"><div className="lc-card"><EmptyState icon="book" title="找不到这节课" body="它可能已经被删除，返回课程目录看看。" action={<Button onClick={() => navigate('catalog')}>返回课程目录</Button>} /></div></div>
@@ -51,6 +220,9 @@ export function LessonView({ lessonId }) {
   const existingAttempts = state.attempts.filter(item => item.lessonId === lesson.id && item.studentId === student?.id)
   const quiz = lesson.practice.filter(item => item.type !== 'speak')
   const answered = quiz.filter(item => answers[item.id] !== undefined && String(answers[item.id]).trim() !== '').length
+  const chatEnabled = sceneMode === 'ai' && !sceneLoading
+  const lessonContext = compactLessonForTutor(lesson, subject.name)
+  const outlineContext = tutorOutlineText(course, state)
 
   const submit = () => {
     try {
@@ -78,7 +250,113 @@ export function LessonView({ lessonId }) {
     startedAt.current = Date.now()
   }
 
+  const openQuiz = () => {
+    if (sceneLoading) return
+    setQuizOpen(true)
+    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 1120px)').matches) {
+      setTimeout(() => { document.querySelector('.lc-tutor-quiz')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, 80)
+    }
+  }
+
+  const regenerate = async () => {
+    if (!hostMode || !persistence || typeof persistence.lessonScene !== 'function' || regenerating) return
+    setRegenerating(true)
+    setChatError('')
+    try {
+      const data = await persistence.lessonScene({
+        lessonId: lesson.id,
+        lesson: compactLessonForTutor(lesson, subject.name),
+        course: compactCourseForTutor(course, state),
+        student: compactStudentForTutor(student),
+        force: true,
+      })
+      if (data && data.scene) {
+        setScene(data.scene)
+        setSources(Array.isArray(data.sources) ? data.sources : [])
+        setSceneMode(data.generatedBy === 'fallback' ? 'fallback' : 'ai')
+        setSceneWarning(data.warning || '')
+        setSceneFallback(false)
+        setChatMessages([])
+      }
+    } catch (error) {
+      setSceneWarning('重新生成失败：' + (error instanceof Error ? error.message : String(error)))
+    } finally {
+      setRegenerating(false)
+    }
+  }
+
+  const sendChat = async (raw) => {
+    const text = String(raw == null ? chatInput : raw).trim()
+    if (!text || chatBusy) return
+    if (!chatEnabled) {
+      setChatError(sceneMode === 'fallback'
+        ? 'AI 导师这次没有连上模型，可以点“换一种讲法”重试；本课教材和练习仍然可用。'
+        : 'AI 导师需要 DSH 本地服务；当前可以先看教材并开始练习。')
+      return
+    }
+    setChatInput('')
+    setChatError('')
+    setLastQuestion(text)
+    setChatBusy(true)
+    const history = chatMessages
+      .filter(message => message && message.text && !message.streaming)
+      .slice(-8)
+      .map(message => ({ role: message.role === 'learner' ? 'learner' : 'tutor', text: message.text }))
+    setChatMessages(prev => [...prev, { role: 'learner', text }, { role: 'tutor', text: '', streaming: true }])
+    const controller = new AbortController()
+    chatAbortRef.current = controller
+    try {
+      await persistence.lessonChat({
+        lesson: lessonContext,
+        outline: outlineContext,
+        sources,
+        history,
+        question: text,
+      }, {
+        signal: controller.signal,
+        onDelta: delta => {
+          setChatMessages(prev => {
+            const next = prev.slice()
+            const last = next[next.length - 1]
+            if (last && last.streaming) next[next.length - 1] = { ...last, text: last.text + delta }
+            return next
+          })
+        },
+      })
+      setChatMessages(prev => prev.map(message => message.streaming ? { ...message, streaming: false } : message))
+    } catch (error) {
+      if (controller.signal.aborted) return
+      setChatMessages(prev => prev.filter(message => !message.streaming))
+      setChatError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setChatBusy(false)
+      if (chatAbortRef.current === controller) chatAbortRef.current = null
+    }
+  }
+
   const next = nextLessonId(lesson.id)
+  const quizProps = {
+    lesson,
+    answers,
+    setAnswers,
+    submitted,
+    result,
+    remediation,
+    onSubmit: submit,
+    onRetry: retry,
+    onNext: () => next ? openLesson(next) : navigate('catalog'),
+    onRemediation: () => remediation && openLesson(remediation.id),
+    onToggleExplain: () => setShowExplain(value => {
+      const nextValue = !value
+      if (nextValue) setTimeout(() => document.querySelector('.lc-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+      return nextValue
+    }),
+    showExplain,
+    answered,
+    total: quiz.length,
+    hasNext: Boolean(next),
+    codeSubject: subject.id === 'programming',
+  }
 
   return (
     <div className="lc-page lc-lesson-page">
@@ -92,6 +370,7 @@ export function LessonView({ lessonId }) {
           <Badge tone={lesson.isRemedial ? 'amber' : 'blue'}>{lesson.isRemedial ? '薄弱点强化' : lesson.levelLabel}</Badge>
           <span className="lc-muted">{progress.completed}/{progress.total} 课时</span>
           <div className="lc-mini-progress"><span style={{ width: progress.percent + '%' }} /></div>
+          <Button size="sm" variant={quizOpen ? 'ghost' : 'primary'} icon={quizOpen ? 'rows' : 'check'} onClick={() => quizOpen ? setQuizOpen(false) : openQuiz()} disabled={sceneLoading && !quizOpen}>{quizOpen ? '收起练习' : '我学完了，开始练习'}</Button>
         </div>
       </div>
 
@@ -110,36 +389,114 @@ export function LessonView({ lessonId }) {
         </div>
       </div>
 
-      <div className="lc-lesson-layout">
-        <article className="lc-lesson-reader">
-          <LessonReader lesson={lesson} subject={subject} />
-          {showExplain && result ? <ResultReview lesson={lesson} result={result} /> : null}
-        </article>
+      <div className={cx('lc-tutor-layout', quizOpen && 'is-quiz-open')}>
+        <section className="lc-tutor-pane" aria-label="AI 导师课堂">
+          <div className="lc-tutor-pane-head">
+            <div className="lc-tutor-pane-title">
+              <span className="lc-tutor-avatar"><Icon name="spark" size={15} /></span>
+              <div>
+                <strong>和导师一起学这一课</strong>
+                <small>{sceneMode === 'ai' ? '根据你的大纲、画像和网络资料现场生成' : '本课教材'} · 左侧先聊懂，右侧练习等你准备好</small>
+              </div>
+            </div>
+          </div>
 
-        <aside className="lc-quiz-rail">
-          <QuizPanel
-            lesson={lesson}
-            answers={answers}
-            setAnswers={setAnswers}
-            submitted={submitted}
-            result={result}
-            remediation={remediation}
-            onSubmit={submit}
-            onRetry={retry}
-            onNext={() => next ? openLesson(next) : navigate('catalog')}
-            onRemediation={() => remediation && openLesson(remediation.id)}
-            onToggleExplain={() => setShowExplain(value => {
-              const next = !value
-              if (next) setTimeout(() => document.querySelector('.lc-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
-              return next
-            })}
-            showExplain={showExplain}
-            answered={answered}
-            total={quiz.length}
-            hasNext={Boolean(next)}
-            codeSubject={subject.id === 'programming'}
-          />
-        </aside>
+          <div className="lc-tutor-chat-scroll" ref={chatScrollRef}>
+            {sceneLoading ? (
+              <div className="lc-tutor-generating">
+                <div className="lc-tutor-generating-head"><span className="lc-spinner" /><strong>导师正在根据你的大纲实时设计这一课…</strong></div>
+                <p>会结合你的兴趣、本课位置、知识点和网络资料，准备讲解、例子和可以动手试的互动块。通常十几秒。</p>
+                <div className="lc-tutor-skeleton"><span /><span /><span /></div>
+              </div>
+            ) : null}
+
+            {!sceneLoading && scene ? (
+              <div className="lc-tutor-message is-tutor">
+                <div className="lc-tutor-avatar"><Icon name="spark" size={15} /></div>
+                <div className="lc-tutor-message-body">
+                  <LessonScene scene={scene} onAsk={chatEnabled ? sendChat : null} onRegenerate={sceneMode === 'ai' || sceneMode === 'fallback' ? regenerate : null} regenerating={regenerating} />
+                  {sceneWarning ? (
+                    <div className="lc-tutor-warning">
+                      <Icon name="info" size={13} /> <span>{sceneWarning}</span>
+                      {hostMode && sceneMode === 'fallback' ? <Button size="sm" variant="ghost" icon="refresh" onClick={regenerate} disabled={regenerating}>重试生成</Button> : null}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            {!sceneLoading && sceneFallback ? (
+              <div className="lc-tutor-message is-tutor">
+                <div className="lc-tutor-message-body">
+                  {sceneWarning ? <div className="lc-tutor-warning"><Icon name="info" size={13} /> <span>{sceneWarning}</span>{hostMode ? <Button size="sm" variant="ghost" icon="refresh" onClick={regenerate} disabled={regenerating}>{regenerating ? '重新设计…' : '重试生成'}</Button> : null}</div> : null}
+                  <div className="lc-tutor-static"><LessonReader lesson={lesson} subject={subject} /></div>
+                </div>
+              </div>
+            ) : null}
+
+            {chatMessages.map((message, index) => (
+              <div key={index} className={cx('lc-tutor-message', message.role === 'learner' ? 'is-learner' : 'is-tutor')}>
+                {message.role === 'learner' ? null : <div className="lc-tutor-avatar"><Icon name="spark" size={15} /></div>}
+                <div className="lc-tutor-message-body">
+                  {message.role === 'learner' ? <div className="lc-tutor-learner-bubble">{message.text}</div> : (
+                    <div className="lc-tutor-bubble">
+                      {message.streaming && !message.text ? <span className="lc-tutor-typing"><span className="lc-spinner" /> 导师正在想…</span> : <RichText text={message.text} />}
+                      {message.streaming && message.text ? <span className="lc-ai-cursor" /> : null}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {chatBusy && !chatMessages.some(message => message.streaming) ? <div className="lc-tutor-typing"><span className="lc-spinner" /> 导师正在想…</div> : null}
+            {chatError ? (
+              <div className="lc-tutor-chat-error">
+                <div><Icon name="info" size={14} /><span>{chatError}</span></div>
+                {lastQuestion && chatEnabled ? <Button size="sm" variant="ghost" icon="refresh" onClick={() => sendChat(lastQuestion)} disabled={chatBusy}>重新提问</Button> : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="lc-tutor-compose">
+            <div className="lc-tutor-quick">
+              {TUTOR_QUICK_PROMPTS.map(prompt => (
+                <button type="button" key={prompt} className="lc-tutor-quick-chip" onClick={() => chatEnabled ? sendChat(prompt) : setChatInput(prompt)} disabled={chatBusy}>{prompt}</button>
+              ))}
+            </div>
+            <div className="lc-tutor-input-row">
+              <textarea
+                rows={2}
+                value={chatInput}
+                onChange={(event) => setChatInput(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendChat() } }}
+                placeholder={chatEnabled ? '哪里没懂？直接问导师，比如“为什么这里要这样写？”' : 'AI 导师暂时不可用；可以先看教材，准备好后开始练习。'}
+                aria-label="向导师提问"
+                disabled={!chatEnabled || chatBusy}
+              />
+              <Button icon="arrow" onClick={() => sendChat()} disabled={!chatEnabled || chatBusy || !chatInput.trim()}>{chatBusy ? '思考中…' : '发送'}</Button>
+            </div>
+            <div className="lc-tutor-compose-hint">Enter 发送 · Shift+Enter 换行 · 说“不知道”也没关系，导师会换个小例子</div>
+          </div>
+
+          <div className="lc-tutor-cta">
+            <div>
+              <strong>觉得这一课聊明白了？</strong>
+              <span>{quizOpen ? '右侧练习已经打开，可以开始做题；也可以继续问导师。' : '准备好后点击右侧（或这里）的按钮，答题页面才会打开。'}</span>
+            </div>
+            {!quizOpen ? <Button icon="check" onClick={openQuiz} disabled={sceneLoading}>我学完了，开始练习</Button> : <Button variant="ghost" icon="rows" onClick={() => setQuizOpen(false)}>收起练习</Button>}
+          </div>
+        </section>
+
+        {quizOpen ? (
+          <aside className="lc-quiz-rail lc-tutor-quiz" aria-label="课后练习">
+            <div className="lc-tutor-quiz-head">
+              <div><strong>学完了，来试试</strong><small>练习会记录到学习档案；不会的先回左边问导师。</small></div>
+              <button type="button" className="lc-icon-btn" onClick={() => setQuizOpen(false)} aria-label="收起练习"><Icon name="close" size={16} /></button>
+            </div>
+            <QuizPanel {...quizProps} />
+            {showExplain && result ? <ResultReview lesson={lesson} result={result} /> : null}
+          </aside>
+        ) : null}
       </div>
     </div>
   )

@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-19
+
+### Changed
+- **Lesson workspace redesign.** The lesson page is now an AI tutor chat on the
+  left; the practice column is hidden by default and only slides open after
+  “我学完了，开始练习”. Learners can chat with the tutor, ask for a simpler
+  example, and reveal the practice when ready.
+- **Live, interactive micro-lessons.** Each lesson is designed on demand from
+  the course outline, the lesson position, the learner profile and a few web
+  sources. The Host validates a structured scene with text, callouts, code,
+  dialogue, comparisons, step lists, interactive function plots (drag x to see
+  f(x)), code trace tables, quick checks and clickable sources.
+- **Mermaid-free interactive widgets**: function graph with slider and live
+  f(x), step-through code trace, dialogue with translation toggle, compare
+  cards, and an ungraded “try it” check.
+- Tutor follow-ups are grounded in the lesson, outline and sources, and stream
+  as a normal chat reply; “换一种讲法” regenerates the scene.
+- Outline projects remain part of the lesson context so each lesson connects
+  back to the learner's project.
+
+### Added
+- Host `/lesson/scene` (live scene generation + web research + fallback) and
+  `src/host/tutor.js` with validation, caching and tests.
+- Client `lessonScene` API and `LessonTutor.jsx` interactive renderer.
+
+### Fixed
+- The practice column no longer crashes or appears before the lesson; the
+  lesson chat scrolls to the newest message only after a learner asks something.
+- “以后再说” in the voice setup dialog now actually closes it.
+- Lesson pages keep the `codeSubject` fix from 0.7.2.
+
 ## [0.7.2] - 2026-12-19
 
 ### Fixed
