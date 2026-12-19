@@ -16,6 +16,16 @@ const TOPIC_WHY = [
     background: 'Python 没有真正的“私有属性”。写类的时候，你常常希望某些内部状态只给类自己用，不想被外部代码或子类随手改掉；这一课讲的就是 Python 用来处理这件事的约定和机制。不弄明白，你在类外访问时会莫名其妙碰到 AttributeError，或者给子类留下属性重名的坑。',
     use: '写游戏角色、后端模型或任何类时，把血量、连接、缓存这类内部状态藏起来，只暴露方法；读别人的库源码时，也能一眼看懂为什么有的属性写成 _x、有的写成 __x。',
     outcome: '能判断 a.__x 与 a._A__x 在类外能不能访问、为什么会这样；知道单下划线 _ 和双下划线 __ 各自适合什么场景，不再靠死记。',
+    blocks: [
+      { type: 'text', markdown: '**前因**：写一个类时，你常想让 `x` 只给类内部用，不想被外部代码随手改。Python 没有真正的 private 关键字，于是设计了一套约定：**单下划线 `_x`** 表示“内部使用，请别乱动”；**双下划线 `__x`** 则会在类定义时被悄悄改写成 `_类名__x`，让类外不能按原名访问。' },
+      { type: 'code', language: 'python', code: 'class A:\n    def __init__(self):\n        self.__x = 1\n\na = A()\nprint(a.__x)   # 直觉上想读内部属性', caption: '先写一段会踩坑的代码：在类外按原名访问 __x' },
+      { type: 'error', kind: 'runtime', message: "AttributeError: 'A' object has no attribute '__x'", explain: "Python 是解释执行，不会在编译阶段报这个错；运行到 print(a.__x) 时才抛出。因为类内的 self.__x 已经被改写成 self._A__x，类外却仍按 __x 去找，自然找不到。" },
+      { type: 'text', markdown: '**后果**：报错不是“权限不够”，而是**名字已经被改掉了**。Python 并没有把 __x 锁起来，只是换了一个名字。知道规则后，你可以用改写后的名字访问：' },
+      { type: 'code', language: 'python', code: 'print(a._A__x)   # 1\nprint(a.__dict__)  # {\'_A__x\': 1}', caption: '按改写后的名字 _A__x 访问，就能读到 1' },
+      { type: 'callout', tone: 'key', title: '那为什么还要用 __x？', text: '1）防止子类不小心覆盖父类的内部属性；2）表达“这是类内部实现，外部别依赖”；3）很多库源码和报错里都会出现 _类名__属性 这种名字，看懂它才能查问题。代价是：调试时不能直接 a.__x，要按改写后的名字看。' },
+      { type: 'code', language: 'python', code: 'class B:\n    def __init__(self):\n        self._y = 2      # 单下划线：只是约定\n        self.__z = 3     # 双下划线：会改成 _B__z\n\nb = B()\nprint(b._y)          # 2\nprint(b.__z)         # AttributeError\nprint(b._B__z)       # 3\nprint(B.__init__)    # 首尾都是双下划线：不改写', caption: '一张表看懂 _x / __x / __init__ 的区别' },
+      { type: 'callout', tone: 'warn', title: '常见误解', text: '__x 不是“加密”，也不是“绝对不能访问”；它只是换名。真正要禁止外部访问，需要自己写只读属性或明确的方法边界；需要给子类用但又不想公开的，通常用单下划线 _x。' },
+    ],
   },
   {
     test: /异常|try|except|错误处理|exception|报错|崩溃/i,
@@ -57,10 +67,14 @@ function haystackFor(lesson) {
   return [title, clip(lesson?.goal, 300), ...concepts.map(concept => clip(concept?.name, 80) + ' ' + clip(concept?.summary, 220))].join(' ')
 }
 
+export function topicExtrasFor(lesson) {
+  const topic = TOPIC_WHY.find(rule => rule.test.test(haystackFor(lesson)))
+  return { title: topic?.title || '', plain: topic?.plain || '', blocks: Array.isArray(topic?.blocks) ? topic.blocks : [] }
+}
+
 /** A human, question-shaped scene title when the topic has a known plain framing. */
 export function humanTitleFor(lesson) {
-  const topic = TOPIC_WHY.find(rule => rule.test.test(haystackFor(lesson)))
-  return topic?.title || ''
+  return topicExtrasFor(lesson).title
 }
 
 export function deriveWhy({ lesson, course, student, module, project, interests, goal } = {}) {

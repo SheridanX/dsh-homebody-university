@@ -3,7 +3,7 @@ import { RichText } from './richText.jsx'
 import { highlightLines } from './highlight.js'
 import { Icon } from './icons.jsx'
 import { Button, cx } from './common.jsx'
-import { deriveWhy, humanTitleFor } from '../data/lessonWhy.js'
+import { deriveWhy, humanTitleFor, topicExtrasFor } from '../data/lessonWhy.js'
 
 /* ------------------------------------------------------------------ */
 /* Code                                                                */
@@ -265,12 +265,24 @@ function SourcesBlock({ block }) {
   )
 }
 
+function ErrorBlock({ block }) {
+  const compile = block.kind === 'compile'
+  return (
+    <div className="lc-scene-error" role="note" aria-label={compile ? '编译错误' : '运行报错'}>
+      <div className="lc-scene-error-head"><span className="lc-scene-error-dot" /><span>{compile ? '编译错误' : '运行报错'}</span><code>{compile ? 'compile error' : 'runtime error'}</code></div>
+      <pre>{block.message}</pre>
+      {block.explain ? <p><strong>为什么：</strong>{block.explain}</p> : null}
+    </div>
+  )
+}
+
 function SceneBlock({ block, onAsk }) {
   if (!block || typeof block !== 'object') return null
   if (block.type === 'text') return <div className="lc-scene-text"><RichText text={block.markdown} /></div>
   if (block.type === 'callout') return <div className={cx('lc-scene-callout', 'is-' + (block.tone || 'tip'))}><strong>{block.title || '提示'}</strong><p>{block.text}</p></div>
   if (block.type === 'code') return <CodeBlock code={block.code} language={block.language} caption={block.caption} />
   if (block.type === 'check') return <CheckCard block={block} />
+  if (block.type === 'error') return <ErrorBlock block={block} />
   if (block.type === 'sources') return <SourcesBlock block={block} />
   if (block.type === 'visual') {
     if (block.kind === 'function') return <FunctionLab block={block} onAsk={onAsk} />
@@ -315,16 +327,21 @@ export function buildLocalScene({ lesson, course, student } = {}) {
   const goal = student?.goal || course?.goal || ''
   const conceptName = lesson.concepts?.[0]?.name || lesson.title
   const derived = deriveWhy({ lesson, course, student, module, project, interests, goal })
+  const extras = topicExtrasFor(lesson)
   const why = { background: derived.background, use: derived.use, outcome: derived.outcome }
   const blocks = []
-  if (derived.plain) blocks.push({ type: 'text', markdown: '**先用人话讲**：' + derived.plain })
-  const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 4) : []
-  for (const concept of concepts) {
-    if (concept.summary) blocks.push({ type: 'text', markdown: '**' + (concept.name || '概念') + '**\n' + concept.summary })
-    if (concept.example) blocks.push({ type: 'callout', tone: 'key', title: '例子', text: concept.example })
-  }
   const points = Array.isArray(lesson.keyPoints) ? lesson.keyPoints.filter(Boolean).slice(0, 5) : []
-  if (points.length) blocks.push({ type: 'callout', tone: 'tip', title: '本课要点', text: points.map(point => '• ' + point).join('\n') })
+  if (derived.plain && !extras.blocks.length) blocks.push({ type: 'text', markdown: '**先用人话讲**：' + derived.plain })
+  if (extras.blocks.length) {
+    blocks.push(...extras.blocks)
+  } else {
+    const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 4) : []
+    for (const concept of concepts) {
+      if (concept.summary) blocks.push({ type: 'text', markdown: '**' + (concept.name || '概念') + '**\n' + concept.summary })
+      if (concept.example) blocks.push({ type: 'callout', tone: 'key', title: '例子', text: concept.example })
+    }
+    if (points.length) blocks.push({ type: 'callout', tone: 'tip', title: '本课要点', text: points.map(point => '• ' + point).join('\n') })
+  }
   const practice = Array.isArray(lesson.practice) ? lesson.practice : []
   const mcq = practice.find(item => item && (item.type === 'mcq' || (Array.isArray(item.options) && item.options.length >= 2)))
   if (mcq && Array.isArray(mcq.options) && mcq.options.length >= 2) {

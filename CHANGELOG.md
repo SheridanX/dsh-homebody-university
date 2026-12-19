@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-19
+
+### Added
+- **Error blocks.** Scenes can now include a red, monospace error block
+  (`kind: compile | runtime`) with the exact message and a “why” explanation.
+  Code blocks stay syntax-highlighted; error blocks use a red left border,
+  red text and a runtime/compile label.
+- **Full causal stories for programming topics.** The model prompt now
+  requires runnable code: a broken version → the real error → why it happens →
+  the fixed version. The name-mangling fallback does this concretely: class A
+  with `self.__x`, `print(a.__x)`, a red
+  `AttributeError: 'A' object has no attribute '__x'`, then `a._A__x` and
+  `a.__dict__`, `_x` vs `__x` vs `__init__`, common misunderstandings and a check.
+- **Chat stays available when the live scene falls back.** If the Host is old
+  or scene generation fails, the bottom composer is no longer disabled; the
+  learner can still ask questions through the existing tutor route.
+
+### Fixed
+- The local guide now has human titles like “为什么类里的 __x 在类外读不到？”,
+  “先用人话讲”, and a “查看原始教材” collapsed section instead of dumping the
+  old jargon-first textbook.
+
 ## [0.9.2] - 2026-12-19
 
 ### Added

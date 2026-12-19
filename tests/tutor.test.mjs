@@ -75,6 +75,31 @@ test('scene prompt requires a human why/background and plain-language explanatio
   assert.match(prompt, /"why"/)
   assert.match(prompt, /术语第一次出现/)
   assert.match(prompt, /不要照抄原教材/)
+  assert.match(prompt, /error 块/)
+})
+
+test('programming fallback shows runnable code, a red runtime error and a human title', () => {
+  const nameLesson = {
+    ...lesson, title: '双下划线名称改写', goal: '能预测 a.__x 与 a._A__x 的访问结果',
+    concepts: [{ id: 'c1', name: '名称改写', summary: '类内 self.__x 被改写为 self._A__x。', example: 'A().__x → AttributeError' }],
+    keyPoints: ['类外不能按原名访问'],
+    practice: [{ id: 'p1', type: 'mcq', prompt: '类外怎么读 __x？', options: ['a.__x', 'a._A__x', 'a.x'], answer: 'a._A__x', explain: '按改写后的名字' }],
+  }
+  const nameCourse = { ...course, subjectId: 'programming', title: 'Python 进阶', modules: [{ title: '类访问控制', goal: '理解封装', project: '做一个游戏角色', weeks: 2, lessonIds: ['ai-l1'] }], lessonIds: ['ai-l1'] }
+  const scene = fallbackScene({ lesson: nameLesson, course: nameCourse, student, subjectId: 'programming', sources: [] })
+  assert.match(scene.title, /为什么类里的 __x 在类外读不到/)
+  const error = scene.blocks.find(block => block.type === 'error')
+  assert.equal(error.kind, 'runtime')
+  assert.match(error.message, /AttributeError/)
+  assert.ok(scene.blocks.filter(block => block.type === 'code').length >= 2)
+  assert.ok(scene.blocks.some(block => block.type === 'check'))
+})
+
+test('error blocks normalize to a safe compile/runtime block', () => {
+  const block = tutorTesting.normalizeBlock({ type: 'error', kind: 'runtime', message: "AttributeError: 'A' object has no attribute '__x'", explain: '名字被改写' }, { subjectId: 'programming' })
+  assert.equal(block.type, 'error')
+  assert.equal(block.kind, 'runtime')
+  assert.equal(tutorTesting.normalizeBlock({ type: 'error', kind: 'compile', message: '' }, { subjectId: 'programming' }), null)
 })
 
 test('tutor service generates a scene with web sources and falls back on model failure', async () => {

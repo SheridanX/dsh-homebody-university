@@ -377,4 +377,11 @@ export const LESSON_CSS = String.raw`/* Lesson workspace */
 .lc-tutor-raw { margin-top: 12px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: 10px; padding: 8px 10px; }
 .lc-tutor-raw summary { cursor: pointer; color: var(--dsw-alias-label-tertiary); font-size: 9.5px; }
 .lc-tutor-raw .lc-reader { margin-top: 8px; }
+.lc-scene-error { border: 1px solid color-mix(in srgb, #e5484d 55%, var(--dsw-alias-border-l2)); border-left: 4px solid #e5484d; border-radius: 10px; background: color-mix(in srgb, #e5484d 9%, var(--dsw-alias-bg-base)); overflow: hidden; }
+.lc-scene-error-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid color-mix(in srgb, #e5484d 28%, transparent); color: #e5484d; font-size: 9.5px; font-weight: 650; letter-spacing: .02em; }
+.lc-scene-error-dot { width: 7px; height: 7px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 3px color-mix(in srgb, #e5484d 18%, transparent); }
+.lc-scene-error-head code { margin-left: auto; font-family: ui-monospace, Consolas, monospace; font-size: 8px; font-weight: 500; color: color-mix(in srgb, #e5484d 75%, var(--dsw-alias-label-tertiary)); }
+.lc-scene-error pre { margin: 0; padding: 9px 11px; overflow-x: auto; color: #e5484d; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10.5px; line-height: 1.65; font-weight: 600; white-space: pre-wrap; }
+.lc-scene-error p { margin: 0; padding: 7px 11px 9px; border-top: 1px dashed color-mix(in srgb, #e5484d 25%, transparent); color: var(--dsw-alias-label-secondary); font-size: 10.2px; line-height: 1.65; }
+.lc-scene-error p strong { color: var(--dsw-alias-label-primary); }
 `

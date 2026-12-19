@@ -8,7 +8,7 @@
  */
 
 import { completeJson } from './llm.js'
-import { deriveWhy, humanTitleFor } from '../data/lessonWhy.js'
+import { deriveWhy, humanTitleFor, topicExtrasFor } from '../data/lessonWhy.js'
 
 const SUBJECT_LABEL = { english: '英语', math: '数学', programming: '编程' }
 const ALLOWED_TONES = new Set(['key', 'tip', 'warn'])
@@ -152,6 +152,16 @@ function normalizeBlock(raw, ctx) {
   }
   if (type === 'visual') return normalizeVisual(raw, ctx)
   if (type === 'check') return normalizeCheck(raw, ctx)
+  if (type === 'error') {
+    const message = blockText(raw.message || raw.error, 600)
+    if (!message) return null
+    return {
+      type: 'error',
+      kind: raw.kind === 'compile' ? 'compile' : 'runtime',
+      message,
+      explain: clip(raw.explain || raw.explanation, 320),
+    }
+  }
   return null
 }
 
@@ -285,17 +295,22 @@ export function normalizeScene(raw, ctx = {}) {
 export function fallbackScene(ctx = {}) {
   const lesson = ctx.lesson || {}
   const blocks = []
-  const plain = plainFor(ctx)
-  if (plain) blocks.push({ type: 'text', markdown: '**先用人话讲**：' + plain })
-  const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 4) : []
-  for (const concept of concepts) {
-    const summary = clip(concept.summary, 700)
-    if (!summary) continue
-    blocks.push({ type: 'text', markdown: '**' + clip(concept.name, 80) + '**\n' + summary })
-    if (concept.example) blocks.push({ type: 'callout', tone: 'key', title: '例子', text: blockText(concept.example, 400) })
-  }
+  const extras = topicExtrasFor(lesson)
   const points = Array.isArray(lesson.keyPoints) ? lesson.keyPoints.filter(Boolean).slice(0, 5) : []
-  if (points.length) blocks.push({ type: 'callout', tone: 'tip', title: '本课要点', text: points.map(point => '• ' + clip(point, 220)).join('\n') })
+  const plain = plainFor(ctx)
+  if (plain && !extras.blocks.length) blocks.push({ type: 'text', markdown: '**先用人话讲**：' + plain })
+  if (extras.blocks.length) {
+    blocks.push(...extras.blocks)
+  } else {
+    const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 4) : []
+    for (const concept of concepts) {
+      const summary = clip(concept.summary, 700)
+      if (!summary) continue
+      blocks.push({ type: 'text', markdown: '**' + clip(concept.name, 80) + '**\n' + summary })
+      if (concept.example) blocks.push({ type: 'callout', tone: 'key', title: '例子', text: blockText(concept.example, 400) })
+    }
+    if (points.length) blocks.push({ type: 'callout', tone: 'tip', title: '本课要点', text: points.map(point => '• ' + clip(point, 220)).join('\n') })
+  }
   const check = checkFromPractice(lesson)
   if (check) blocks.push(check)
   else if (defaultInteractive(ctx)) blocks.push(defaultInteractive(ctx))
@@ -383,6 +398,7 @@ export function scenePrompt(ctx = {}) {
     '- 不要照抄原教材的“本课目标/知识点/本课要点”当正文，不要用教案口吻；用你自己的话、具体例子和生活/项目场景重讲。',
     '- 至少给 2 个具体例子或场景，其中至少 1 个来自学生的兴趣、项目或真实开发场景；说明“不学这个会怎样”。',
     '- 对抽象知识点（如名称改写、异常捕获、指针、线程、函数），先讲“它解决什么问题”，再讲“它是怎么做的”。',
+    '- 如果是编程课：必须用真实、可运行的代码把前因后果演一遍。先给一段会踩坑的代码（code 块，语言正确），紧跟 error 块写真实报错（Python 是运行时错误，kind 填 runtime；C/C++ 编译错误填 compile），再用一个 text/callout 解释为什么报错，然后给修正后的 code 块和结果。代码必须完整到能照着敲，不要只给伪代码。',
     '- 不要堆定义和要点；正文要像在跟学生面对面讲，有起承转合：场景 → 问题 → 直觉 → 机制 → 例子 → 动手 → 带走。',
     '- 必须包含至少 1 个互动块：' + (subjectId === 'math'
       ? '优先用 visual.function，让学生拖动 x 实时看函数值/图像变化（例如 expression 用 x*x、2*x+1、x*x-2*x）。'
@@ -404,6 +420,7 @@ export function scenePrompt(ctx = {}) {
     '    { "type": "text", "markdown": "短正文，支持 **粗体** 和短列表" },',
     '    { "type": "callout", "tone": "key|tip|warn", "title": "短标题", "text": "提醒/关键结论" },',
     '    { "type": "code", "language": "python|cpp|c|text", "code": "多行代码", "caption": "一句说明" },',
+    '    { "type": "error", "kind": "runtime|compile", "message": "真实报错信息（原样）", "explain": "用一句人话说明为什么会出现这个错" },',
     '    { "type": "visual", "kind": "function", "title": "拖动 x 看变化", "expression": "x*x", "xMin": -5, "xMax": 5, "x0": 1, "description": "让学生观察什么" },',
     '    { "type": "visual", "kind": "trace", "title": "一步步看变量", "language": "python", "code": "x = 2\\nprint(x * x)", "steps": [{ "line": 1, "vars": { "x": "2" }, "note": "这一步做了什么" }] },',
     '    { "type": "visual", "kind": "dialogue", "title": "真实对话", "lines": [{ "speaker": "A", "text": "英文句子", "translation": "中文" }] },',

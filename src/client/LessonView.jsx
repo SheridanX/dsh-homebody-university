@@ -108,7 +108,7 @@ function tutorOutlineText(course, state) {
 function lessonSceneFailure(error) {
   const message = error instanceof Error ? error.message : String(error)
   if (/未知接口|404|not found/i.test(message)) {
-    return 'AI 微课接口还没有加载：当前 DSH 还在用旧的 Host 插件。请完全退出 DSH 再重新打开（不是只按 Ctrl+R）。下面是本地快速导读；重启后这一课会由 AI 现场生成。'
+    return 'AI 微课接口还没有加载：当前 DSH 还在用旧的 Host 插件。请完全退出 DSH 再重新打开（不是只按 Ctrl+R）。下面是本地快速导读；底部的对话框仍可向导师提问，重启后这一课会由新版 AI 现场生成。'
   }
   return 'AI 微课暂时生成失败（' + message + '），下面是本地快速导读；可以点“重试生成”。'
 }
@@ -231,7 +231,7 @@ export function LessonView({ lessonId }) {
   const existingAttempts = state.attempts.filter(item => item.lessonId === lesson.id && item.studentId === student?.id)
   const quiz = lesson.practice.filter(item => item.type !== 'speak')
   const answered = quiz.filter(item => answers[item.id] !== undefined && String(answers[item.id]).trim() !== '').length
-  const chatEnabled = sceneMode === 'ai' && !sceneLoading
+  const chatEnabled = Boolean(hostMode && persistence && typeof persistence.lessonChat === 'function' && !sceneLoading)
   const lessonContext = compactLessonForTutor(lesson, subject.name)
   const outlineContext = tutorOutlineText(course, state)
 
