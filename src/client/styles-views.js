@@ -397,5 +397,13 @@ export const VIEWS_CSS = String.raw`/* Catalog */
 .lc-about-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; width: 100%; }
 .lc-about-actions .lc-about-release { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--dsw-alias-label-secondary); font-size: 10px; text-decoration: none; }
 .lc-about-actions .lc-about-release:hover { color: var(--dsw-alias-link); }
+.lc-option.is-unsure { border-style: dashed; color: var(--dsw-alias-label-tertiary); }
+.lc-option.is-unsure .lc-option-letter { color: var(--dsw-alias-label-tertiary); }
+.lc-learner-form { display: flex; flex-direction: column; gap: 11px; }
+.lc-learner-form .lc-field > span em { margin-left: 5px; color: var(--dsw-alias-state-error-primary); font-size: 9px; font-style: normal; font-weight: 500; }
+.lc-learner-form textarea { width: 100%; padding: 8px 9px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-base); outline: 0; font-size: 11px; line-height: 1.55; resize: vertical; }
+.lc-learner-form textarea:focus { border-color: var(--dsw-alias-border-selected); }
+.lc-learner-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.lc-learner-foot .lc-wizard-note { flex: 1; min-width: 240px; }
 
 `

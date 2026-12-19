@@ -110,6 +110,7 @@ export function OutlineView() {
                       {module.weeks ? <small>{module.weeks} {t('outlineWeeks')}</small> : null}
                       {module.goal ? <em>{module.goal}</em> : null}
                     </div>
+                    {module.project ? <div className="lc-ov-project"><Icon name="spark" size={13} /><div><span>{t('aiProject')}</span><p>{module.project}</p></div></div> : null}
                     <div className="lc-ov-lessons">
                       {module.lessons.map(lesson => {
                         const points = pointsOf(lesson)

@@ -630,6 +630,7 @@ export function createCourseFromOutline(input) {
       id: moduleId,
       title: String(module.title || '学习模块'),
       goal: String(module.goal || ''),
+      project: String(module.project || ''),
       weeks: Number(module.weeks) || 3,
       lessonIds,
       conceptIds,
@@ -665,7 +666,7 @@ export function createCourseFromOutline(input) {
       principles: Array.isArray(outline.principles) ? outline.principles : [],
       weeklyRhythm: String(outline.weeklyRhythm || ''),
       studyAdvice: Array.isArray(input.placement?.studyAdvice) ? input.placement.studyAdvice : [],
-      modules: modules.map(module => ({ title: module.title, goal: module.goal, weeks: module.weeks })),
+      modules: modules.map(module => ({ title: module.title, goal: module.goal, project: module.project, weeks: module.weeks })),
     },
   }
   return { course, lessons }

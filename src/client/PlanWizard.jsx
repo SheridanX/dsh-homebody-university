@@ -8,6 +8,7 @@ import { startRecognition as startSpeechRecognition, recognitionSupported } from
 import { AssessmentView, OutlineCard } from './AssessmentView.jsx'
 
 const WEEKDAYS = [{ id: 1, label: '一' }, { id: 2, label: '二' }, { id: 3, label: '三' }, { id: 4, label: '四' }, { id: 5, label: '五' }, { id: 6, label: '六' }, { id: 7, label: '日' }]
+const LEARNING_STYLES = ['先聊清概念', '看例子模仿', '动手做项目', '小测帮我校准', '读材料自学']
 
 function speechSimilarity(target, actual) {
   const expected = String(target || '').toLowerCase().match(/[a-z0-9']+/g) || []
@@ -28,14 +29,14 @@ function previewSlots(startDate, weekdays, count) {
 }
 
 export function PlanWizard({ initial, onClose, onCreate }) {
-  const { t, persistence, books, notify, student } = useApp()
+  const { t, persistence, books, notify, student, updateStudent } = useApp()
   const isBook = initial.mode === 'book'
   const book = isBook ? books.find(item => item.id === initial.bookId) : null
-  const steps = isBook ? ['subject', 'level', 'outline', 'schedule'] : ['subject', 'track', 'test', 'outline', 'schedule']
+  const steps = isBook ? ['subject', 'level', 'outline', 'schedule'] : ['subject', 'track', 'about', 'test', 'outline', 'schedule']
   const [step, setStep] = useState(steps[0])
   const [subjectId, setSubjectId] = useState(initial.subjectId || (isBook ? 'chinese' : 'english'))
-  const [goal, setGoal] = useState('')
-  const [background, setBackground] = useState('')
+  const [goal, setGoal] = useState(student?.goal || '')
+  const [learner, setLearner] = useState({ role: '', interests: '', styles: [] })
   const [trackIds, setTrackIds] = useState([])
   const [answers, setAnswers] = useState({})
   const [placement, setPlacement] = useState(null)
@@ -73,9 +74,34 @@ export function PlanWizard({ initial, onClose, onCreate }) {
     setLevel(choice)
     resetAssessmentDraft()
   }
-  const updateBackground = (value) => {
-    setBackground(String(value).slice(0, 600))
+  const background = useMemo(() => [
+    learner.role.trim() && '身份/阶段：' + learner.role.trim(),
+    learner.interests.trim() && '兴趣与想做的项目：' + learner.interests.trim(),
+    goal.trim() && '学习目标：' + goal.trim(),
+    learner.styles.length && '偏好学习方式：' + learner.styles.join('、'),
+  ].filter(Boolean).join('；').slice(0, 600), [learner, goal])
+  const profileComplete = Boolean(learner.role.trim() && learner.interests.trim() && goal.trim())
+  const updateLearner = (patch) => {
+    setLearner(prev => ({ ...prev, ...patch }))
     if (aiSessionId || aiOutline || placement) resetAssessmentDraft()
+  }
+  const updateGoal = (value) => {
+    setGoal(String(value).slice(0, 240))
+    if (aiSessionId || aiOutline || placement) resetAssessmentDraft()
+  }
+  const toggleStyle = (style) => updateLearner({ styles: learner.styles.includes(style) ? learner.styles.filter(item => item !== style) : [...learner.styles, style] })
+  const saveLearner = () => {
+    if (!profileComplete || !student) return false
+    updateStudent(student.id, {
+      goal: goal.trim(),
+      profile: {
+        role: learner.role.trim(),
+        interests: learner.interests.trim(),
+        learningStyles: learner.styles,
+        background,
+      },
+    })
+    return true
   }
   const aiTest = !isBook && !builtinTest
   const questions = useMemo(() => getPlacementQuestions(subjectId, trackIds), [subjectId, trackIds])
@@ -127,6 +153,16 @@ export function PlanWizard({ initial, onClose, onCreate }) {
     setOutlineState({ loading: false, loaded: false, error: '', note: '' })
   }, [subjectId, student?.id])
 
+  useEffect(() => {
+    const profile = student?.profile || {}
+    setLearner({
+      role: typeof profile.role === 'string' ? profile.role : '',
+      interests: typeof profile.interests === 'string' ? profile.interests : '',
+      styles: Array.isArray(profile.learningStyles) ? profile.learningStyles : [],
+    })
+    setGoal(student?.goal || '')
+  }, [student?.id])
+
   const toggleDay = (id) => setWeekdays(prev => prev.includes(id) ? (prev.length > 1 ? prev.filter(day => day !== id) : prev) : [...prev, id].sort((a, b) => a - b))
   const toggleTrack = (id) => setTrackIds(prev => subjectId === 'english'
     ? (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])
@@ -149,6 +185,11 @@ export function PlanWizard({ initial, onClose, onCreate }) {
     if (step === 'subject') { setStep(isBook ? 'level' : 'track'); return }
     if (step === 'track') {
       if (!trackIds.length) return
+      setStep('about')
+      return
+    }
+    if (step === 'about') {
+      if (!saveLearner()) return
       setStep('test')
       return
     }
@@ -259,7 +300,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
         starter: starter === true,
         summary: aiOutline
           ? '由' + t('aiSourceAi') + '与个性化大纲生成，按每周 ' + weekdays.length + ' 天安排。'
-          : '由' + (placement?.sections ? '听/读/写/语法/口语综合测评' : '水平测评') + '与网络参考生成，按每周 ' + weekdays.length + ' 天安排。',
+          : '由' + (placement?.sections ? '听/读/写/语法/口语摸底' : '水平了解') + '与学习路线生成，按每周 ' + weekdays.length + ' 天安排。',
       })
     } catch (error) {
       notify('生成课程失败：' + (error instanceof Error ? error.message : String(error)), 'error')
@@ -267,8 +308,8 @@ export function PlanWizard({ initial, onClose, onCreate }) {
     }
   }
 
-  const stepLabel = { subject: '选择学科', track: '选择方向', test: '综合测评', level: '起始水平', outline: '确认大纲', schedule: '安排日历' }
-  const canNext = step === 'subject' || step === 'level' || step === 'outline' || (step === 'track' && trackIds.length > 0) || (step === 'test' && answered === answerable.length)
+  const stepLabel = { subject: '选择学科', track: '选择方向', about: '了解你', test: '了解水平', level: '起始水平', outline: '确认大纲', schedule: '安排日历' }
+  const canNext = step === 'subject' || step === 'level' || step === 'outline' || (step === 'track' && trackIds.length > 0) || (step === 'about' && profileComplete) || (step === 'test' && answered === answerable.length)
 
   return (
     <Modal open title="新建学习计划" onClose={onClose}
@@ -279,7 +320,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
             {step === 'schedule'
               ? '生成后会自动进入第一节课，并写入学习日历。'
               : step === 'test' && aiTest
-                ? 'AI 测评会实时生成题目；完成报告与大纲后会自动进入下一步。'
+                ? 'AI 会先聊几句了解你，再用几个小尝试校准水平；完成后一起看学习路线。'
                 : '所有学习记录都会保存在本地数据库。'}
           </div>
           <div className="lc-wizard-footer-actions">
@@ -314,7 +355,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
                 </button>
               ))}
             </div>
-            <label className="lc-field"><span>这次想达成什么？（可选）</span><textarea rows={2} value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="例如：三个月内能听懂英文播客，敢在会议上开口。" /></label>
+            {isBook ? <label className="lc-field"><span>这次想达成什么？（可选）</span><textarea rows={2} value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="例如：三个月内读完这本书，能复述每一章。" /></label> : null}
             {isBook ? <div className="lc-book-selected"><Icon name="book" size={17} /><div><strong>{book?.title || initial.bookTitle}</strong><small>{book?.chars?.toLocaleString() || '—'} 字 · {book?.chapters?.length || 0} 个章节</small></div></div> : null}
           </div>
         ) : null}
@@ -324,7 +365,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
             <div className="lc-wizard-heading">
               <span className="lc-eyebrow">STEP 2</span>
               <h2>{subjectId === 'english' ? '你想练哪些英语场景？' : subjectId === 'programming' ? '你想学哪门编程语言？' : '你想先补哪一块数学？'}</h2>
-              <p>{subjectId === 'english' ? '可以多选。测评会覆盖听力、阅读、写作、语法和口语，阅读/写作/口语会贴近你选的方向。' : '选择后，测评题目和课程模块都会对应该方向。'}</p>
+              <p>{subjectId === 'english' ? '可以多选。接下来的聊天和小尝试会覆盖听力、阅读、写作、语法和口语，并贴近你选的方向。' : '选择后，聊天、小尝试和课程模块都会对应该方向。'}</p>
             </div>
             <div className={cx('lc-track-picker', subjectId === 'english' && 'is-multi')}>
               {(subject.tracks || []).map(track => {
@@ -338,34 +379,54 @@ export function PlanWizard({ initial, onClose, onCreate }) {
                 )
               })}
             </div>
-            {!isBook ? (
-              <div className="lc-profile-block">
-                <label className="lc-field">
-                  <span>{t('backgroundLabel')}</span>
-                  <textarea
-                    rows={2}
-                    maxLength={600}
-                    value={background}
-                    onChange={(event) => updateBackground(event.target.value)}
-                    placeholder={t('backgroundPlaceholder')}
-                  />
-                  <div className="lc-field-hint"><span>{t('backgroundHint')}</span><span>{background.length} / 600</span></div>
-                </label>
-                <div className="lc-starter-picker">
-                  <div className="lc-starter-head">
-                    <span className="lc-starter-label">{t('starterChoiceLabel')}</span>
-                    <div className="lc-segment" role="group" aria-label={t('starterChoiceLabel')}>
-                      <button type="button" className={cx(baseChoice === 0 && 'is-active')} aria-pressed={baseChoice === 0} onClick={() => chooseBase(0)}>{t('starterZero')}</button>
-                      <button type="button" className={cx(baseChoice === 1 && 'is-active')} aria-pressed={baseChoice === 1} onClick={() => chooseBase(1)}>{t('starterSome')}</button>
-                      <button type="button" className={cx(baseChoice === 2 && 'is-active')} aria-pressed={baseChoice === 2} onClick={() => chooseBase(2)}>{t('starterSkilled')}</button>
-                    </div>
-                  </div>
-                  <p className="lc-starter-hint"><Icon name="info" size={13} /> {baseHintText}</p>
-                  <button type="button" className="lc-text-link" onClick={() => setBuiltinTest(true)}>{t('aiUseBuiltin')} <Icon name="arrow" size={12} /></button>
+            {subjectId === 'english' ? <div className="lc-wizard-note"><Icon name="info" size={14} /> 选多个方向时，第一项作为本次摸底的主场景，其余方向会在课程中混合出现。</div> : null}
+          </div>
+        ) : null}
+
+        {step === 'about' ? (
+          <div className="lc-wizard-section">
+            <div className="lc-wizard-heading">
+              <span className="lc-eyebrow">STEP 3</span>
+              <h2>{profileComplete ? '确认你的学习画像' : '先补充个人信息，再开始摸底'}</h2>
+              <p>这不是考试。先让我知道你是谁、对什么感兴趣、想做出什么，以及喜欢怎么学；之后我会用聊天 + 少量小任务来了解你的水平，再一起定课程方向。</p>
+            </div>
+            <div className="lc-learner-form">
+              <label className="lc-field">
+                <span>你现在是什么身份 / 在做什么？<em>必填</em></span>
+                <textarea rows={2} maxLength={200} value={learner.role} onChange={(event) => updateLearner({ role: event.target.value })} placeholder="例如：大三学生，课余自学编程；或者：在职后端，想补 Python 数据分析。" />
+              </label>
+              <label className="lc-field">
+                <span>你对什么感兴趣，或者想做出什么？<em>必填</em></span>
+                <textarea rows={2} maxLength={240} value={learner.interests} onChange={(event) => updateLearner({ interests: event.target.value })} placeholder="例如：想做一个小游戏、一个自动整理文件的脚本、一个能记单词的小工具；或者喜欢看英文技术文档、想读懂论文。" />
+              </label>
+              <label className="lc-field">
+                <span>这段时间最想达成什么？<em>必填</em></span>
+                <textarea rows={2} maxLength={240} value={goal} onChange={(event) => updateGoal(event.target.value)} placeholder="例如：两个月内能独立写一个小项目；能开口做 3 分钟英文项目介绍；能看懂 C++ 指针和 STL。" />
+              </label>
+              <div className="lc-field">
+                <span>你更喜欢怎么学？可多选</span>
+                <div className="lc-chip-row">
+                  {LEARNING_STYLES.map(style => (
+                    <button type="button" key={style} className={cx('lc-chip', learner.styles.includes(style) && 'is-active')} aria-pressed={learner.styles.includes(style)} onClick={() => toggleStyle(style)}>{style}</button>
+                  ))}
                 </div>
               </div>
-            ) : null}
-            {subjectId === 'english' ? <div className="lc-wizard-note"><Icon name="info" size={14} /> 选多个方向时，第一项作为本次测评的主场景，其余方向会在课程中混合出现。</div> : null}
+              <div className="lc-starter-picker">
+                <div className="lc-starter-head">
+                  <span className="lc-starter-label">{t('starterChoiceLabel')}</span>
+                  <div className="lc-segment" role="group" aria-label={t('starterChoiceLabel')}>
+                    <button type="button" className={cx(baseChoice === 0 && 'is-active')} aria-pressed={baseChoice === 0} onClick={() => chooseBase(0)}>{t('starterZero')}</button>
+                    <button type="button" className={cx(baseChoice === 1 && 'is-active')} aria-pressed={baseChoice === 1} onClick={() => chooseBase(1)}>{t('starterSome')}</button>
+                    <button type="button" className={cx(baseChoice === 2 && 'is-active')} aria-pressed={baseChoice === 2} onClick={() => chooseBase(2)}>{t('starterSkilled')}</button>
+                  </div>
+                </div>
+                <p className="lc-starter-hint"><Icon name="info" size={13} /> {baseHintText}</p>
+              </div>
+              <div className="lc-learner-foot">
+                <div className="lc-wizard-note"><Icon name="info" size={14} /> 这些信息会保存到学生档案，用于生成摸底和课程；不会上传到第三方。{!profileComplete ? ' 标有“必填”的三项填完后才能继续。' : ''}</div>
+                <button type="button" className="lc-text-link" onClick={() => setBuiltinTest(true)}>{t('aiUseBuiltin')} <Icon name="arrow" size={12} /></button>
+              </div>
+            </div>
           </div>
         ) : null}
 
@@ -387,7 +448,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
 
         {step === 'test' && !aiTest ? (
           <div className="lc-wizard-section">
-            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP 3</span><h2>{subject.name + '内置题库测评'}</h2><p>按所选方向作答，结果会决定课程起点。</p></div>
+            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP 4</span><h2>{subject.name + '内置小测'}</h2><p>不是考试；不会的可以选“我不知道”，它只用来校准起点。</p></div>
             <div className="lc-placement-progress"><span>已作答 {answered} / {answerable.length}</span><ProgressBar value={(answered / answerable.length) * 100} /></div>
             <div className="lc-placement-list">
               {questions.map((question, index) => (
@@ -395,7 +456,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
               ))}
             </div>
             <button type="button" className="lc-text-link" onClick={() => setBuiltinTest(false)}>返回 {t('aiSubjectAssessment')} <Icon name="arrow" size={13} /></button>
-            <button type="button" className="lc-text-link" onClick={skipTest}>暂时跳过测评，从基础水平开始 <Icon name="arrow" size={13} /></button>
+            <button type="button" className="lc-text-link" onClick={skipTest}>暂时跳过小测，从基础水平开始 <Icon name="arrow" size={13} /></button>
           </div>
         ) : null}
 
@@ -415,7 +476,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
 
         {step === 'outline' ? (
           <div className="lc-wizard-section">
-            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP {isBook ? 3 : 4}</span><h2>{isBook ? '精读路径' : '课程大纲'}</h2><p>{isBook ? '按章节顺序阅读，每章配理解题。' : aiOutline ? t('aiOutlineReady') : '下面就是实际会学习的内容。觉得太难或太简单，可以随时调整难度。'}</p></div>
+            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP {isBook ? 3 : 5}</span><h2>{isBook ? '精读路径' : '课程大纲'}</h2><p>{isBook ? '按章节顺序阅读，每章配理解题。' : aiOutline ? t('aiOutlineReady') : '下面就是实际会学习的内容。觉得太难或太简单，可以随时调整难度。'}</p></div>
             <div className="lc-outline-summary">
               <div><span>学科</span><strong>{subject.name}</strong></div>
               <div><span>方向</span><strong>{trackIds.length ? trackIds.map(id => subject.tracks?.find(track => track.id === id)?.name || id).join(' / ') : levelLabel(subjectId, level)}</strong></div>
@@ -507,7 +568,7 @@ export function PlanWizard({ initial, onClose, onCreate }) {
 
         {step === 'schedule' ? (
           <div className="lc-wizard-section">
-            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP {isBook ? 4 : 5}</span><h2>把学习放进日历</h2><p>选好节奏，我们会为每节课分配日期。之后可以在日历里查看。</p></div>
+            <div className="lc-wizard-heading"><span className="lc-eyebrow">STEP {isBook ? 4 : 6}</span><h2>把学习放进日历</h2><p>选好节奏，我们会为每节课分配日期。之后可以在日历里查看。</p></div>
             <div className="lc-schedule-grid">
               <div>
                 <div className="lc-field"><span>每周学习日</span><div className="lc-weekday-picker">{WEEKDAYS.map(day => <button type="button" key={day.id} className={cx('lc-weekday', weekdays.includes(day.id) && 'is-active')} onClick={() => toggleDay(day.id)}>周{day.label}</button>)}</div></div>
@@ -693,6 +754,9 @@ function PlacementBlock({ question, index, value, onChange }) {
               <span className="lc-option-letter">{String.fromCharCode(65 + optionIndex)}</span><span>{option}</span>
             </button>
           ))}
+          <button type="button" aria-pressed={Number(value) === -1} className={cx('lc-option', 'is-unsure', Number(value) === -1 && 'is-selected')} onClick={() => onChange(-1)}>
+            <span className="lc-option-letter">?</span><span>我不知道 / 还没学过</span>
+          </button>
         </div>
       ) : null}
       {question.type === 'writing' ? (

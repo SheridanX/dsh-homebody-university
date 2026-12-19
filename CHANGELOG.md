@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-19
+
+### Changed
+- **Assessment is now a getting-to-know-you process, not an exam.** The wizard
+  adds a mandatory “了解你” step before any questions: current role, interests /
+  projects the learner wants to build, learning goal, preferred ways of
+  learning and starting level. Values are saved to the student profile and
+  prefilled next time; the three core fields are required before the AI
+  conversation starts.
+- The coach chat opens by asking about interests, projects and experience;
+  prompts explicitly frame the process as discovery. The item stage is a few
+  small “tries” to calibrate the starting point, with friendlier labels and
+  copy.
+- **“I don't know / 还没学过” option** is appended to every AI choice question
+  and every built-in placement multiple-choice question. Grading treats it as
+  “not learned yet”, not a careless error: no blame, a one-line explanation,
+  and an easier/steady next step.
+- **Project-based outlines.** AI outlines now require a hands-on module project
+  (the last module is a capstone) and are instructed to use the learner's own
+  interests/projects; module projects are kept on the course and shown in the
+  report and course outline.
+- Grading feedback is framed as coaching: affirm what worked, name the next
+  step, and avoid exam-ranking language.
+
+### Fixed
+- The local-voice first-run prompt's “以后再说，用系统语音” button now actually
+  closes the dialog instead of leaving it on screen.
+
 ## [0.6.2] - 2026-12-19
 
 ### Fixed

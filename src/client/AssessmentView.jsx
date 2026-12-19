@@ -595,6 +595,7 @@ function ItemView({ item, answers, onChange, submitting, t, skillLabelOf, isEngl
         const questionResult = resultById.get(question.id) || null
         const value = answers[question.id]
         const choiceOptions = Array.isArray(question.options) ? question.options : []
+        const displayOptions = choiceOptions.length ? [...choiceOptions, t('aiDontKnow')] : []
         const rawKind = question.kind || (choiceOptions.length ? 'choice' : 'text')
         const kind = item.type === 'writing' && rawKind !== 'choice' ? 'write' : rawKind
         const codeAnswer = codeItem && (kind === 'write' || CODE_ANSWER_PATTERN.test(String(question.prompt || '')))
@@ -607,8 +608,8 @@ function ItemView({ item, answers, onChange, submitting, t, skillLabelOf, isEngl
             </div>
             {kind === 'choice' ? (
               <div className="lc-ai-choices" role="radiogroup" aria-label={question.prompt}>
-                {choiceOptions.map((option, optionIndex) => (
-                  <label key={optionIndex} className={cx('lc-ai-choice', Number(value) === optionIndex && 'is-selected')}>
+                {displayOptions.map((option, optionIndex) => (
+                  <label key={optionIndex} className={cx('lc-ai-choice', Number(value) === optionIndex && 'is-selected', optionIndex === choiceOptions.length && 'is-unsure')}>
                     <input
                       type="radio"
                       name={'lc-ai-' + item.id + '-' + question.id}
@@ -616,7 +617,7 @@ function ItemView({ item, answers, onChange, submitting, t, skillLabelOf, isEngl
                       disabled={locked || submitting}
                       onChange={() => onChange(question.id, optionIndex)}
                     />
-                    <span className="lc-ai-choice-letter">{String.fromCharCode(65 + optionIndex)}</span>
+                    <span className="lc-ai-choice-letter">{optionIndex === choiceOptions.length ? '?' : String.fromCharCode(65 + optionIndex)}</span>
                     <span>{option}</span>
                   </label>
                 ))}
@@ -795,6 +796,7 @@ export function OutlineCard({ outline, t, onContinue }) {
             {module.weeks ? <small>{module.weeks} 周</small> : null}
           </div>
           {module.goal ? <p className="lc-ai-module-goal">{t('aiGoal')}：{module.goal}</p> : null}
+          {module.project ? <div className="lc-ai-module-project"><span>{t('aiProject')}</span><p>{module.project}</p></div> : null}
           <div className="lc-ai-lessons">
             {(Array.isArray(module.lessons) ? module.lessons : []).map((lesson, lessonIndex) => (
               <div className="lc-ai-lesson" key={lessonIndex}>
@@ -1058,7 +1060,8 @@ export function AssessmentView({
       const value = answers[question.id]
       if (Array.isArray(question.options) && question.options.length) {
         const index = Number(value)
-        payload[question.id] = Number.isInteger(index) ? String(question.options[index] ?? '') : String(value ?? '')
+        if (Number.isInteger(index) && index === question.options.length) payload[question.id] = "I don't know"
+        else payload[question.id] = Number.isInteger(index) ? String(question.options[index] ?? '') : String(value ?? '')
       } else {
         payload[question.id] = String(value ?? '')
       }
@@ -1227,7 +1230,7 @@ export function AssessmentView({
   }
 
   const restartAssessment = () => {
-    if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('重新开始这次测评？当前的对话和评分会清空。')) return
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('重新开始这次了解？当前的对话和记录会清空。')) return
     clearResumePoint()
     setResumeNotice(false)
     setManualLevel('')

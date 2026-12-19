@@ -40,6 +40,7 @@ export function TtsSetupModal({ onClose, notify }) {
             resetNeuralTtsStatus()
             window.localStorage?.setItem(DISMISS_KEY, 'installed')
             if (notify) notify('语音模型已就绪，听力声音已切换')
+            setReady(false)
             onClose?.()
           } else if (state.install.state === 'error') {
             if (notify) notify(state.install.message || '语音模型安装失败', 'error')
@@ -65,6 +66,7 @@ export function TtsSetupModal({ onClose, notify }) {
 
   const dismiss = () => {
     try { window.localStorage?.setItem(DISMISS_KEY, 'dismissed') } catch { /* noop */ }
+    setReady(false)
     onClose?.()
   }
 
