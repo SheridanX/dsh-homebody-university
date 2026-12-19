@@ -171,6 +171,50 @@ function checkFromPractice(lesson) {
   return null
 }
 
+
+function moduleFor(ctx = {}) {
+  const lesson = ctx.lesson || {}
+  const modules = Array.isArray(ctx.course?.modules) ? ctx.course.modules : []
+  return modules.find(module => (module.lessonIds || []).includes(lesson.id)) || modules.find(module => {
+    const title = clip(lesson.title, 100)
+    return (module.lessonIds || []).some(id => clip((ctx.state?.lessons || []).find(item => item.id === id)?.title, 100) === title)
+  }) || null
+}
+
+/**
+ * The first thing every lesson must answer: why does this exist, where will I
+ * use it, and what will I be able to do? When the model omits it, build a
+ * useful version from the learner's project/goal instead of leaving a gap.
+ */
+export function whyFor(ctx = {}, raw = {}) {
+  const lesson = ctx.lesson || {}
+  const course = ctx.course || {}
+  const student = ctx.student || {}
+  const profile = student.profile || {}
+  const module = moduleFor(ctx)
+  const project = clip(module?.project, 240) || clip(course.modules?.find?.(item => item.project)?.project, 240)
+  const interests = clip(profile.interests, 200)
+  const goal = clip(student.goal || profile.background, 200) || clip(course.goal, 200)
+  const concept = clip(lesson.concepts?.[0]?.name, 60) || clip(lesson.title, 80)
+  const rawWhy = raw && typeof raw === 'object' ? raw : {}
+
+  const background = clip(rawWhy.background || rawWhy.why, 520) || [
+    '这一课不是凭空来的。',
+    project ? '它是你要做的项目「' + project + '」里会用到的一块。' : '',
+    interests ? '和你想做的「' + interests + '」直接相关。' : '',
+    '不把它弄明白，后面读到「' + concept + '」相关的代码或场景时很容易卡住。',
+  ].filter(Boolean).join('')
+
+  const use = clip(rawWhy.use || rawWhy.usage, 420) || [
+    project ? '学完以后，你会把它用在「' + project + '」里。' : '学完以后，你会在真实项目或下一节课里用到它。',
+    goal ? '它服务于你的目标：' + goal + '。' : '它不是考试知识点，而是解决问题时会反复用到的工具。',
+  ].join('')
+
+  const outcome = clip(rawWhy.outcome || rawWhy.result, 320) || ('学完这一课，你能用自己的话解释「' + concept + '」，知道它在什么场景下会用到，并能动手试一次。')
+
+  return { background, use, outcome }
+}
+
 function defaultInteractive(ctx) {
   if (ctx.subjectId === 'math') {
     return {
@@ -227,6 +271,7 @@ export function normalizeScene(raw, ctx = {}) {
   return {
     title: clip(raw.title, 120) || clip(lesson.title, 120) || '本课微课',
     lead: clip(raw.lead, 500) || clip(lesson.goal, 500) || '我们从一个小例子开始，把这一课拆开看。',
+    why: whyFor(ctx, raw.why || {}),
     blocks: blocks.slice(0, MAX_BLOCKS + 1),
     takeaways: takeaways.length ? takeaways : fallbackTakeaways,
     next: clip(raw.next, 220),
@@ -259,6 +304,7 @@ export function fallbackScene(ctx = {}) {
   return {
     title: clip(lesson.title, 120) || '本课微课',
     lead: clip(lesson.goal, 500) || '这一课我们围绕大纲里的目标，先把关键概念弄明白，再动手试一试。',
+    why: whyFor(ctx),
     blocks,
     takeaways: points.slice(0, 4),
     next: '',
@@ -307,6 +353,7 @@ export function scenePrompt(ctx = {}) {
     '',
     '【课程与大纲】',
     '课程：' + (clip(course.title, 120) || '本课程') + '（' + subject + '，' + clip(lesson.levelLabel || '', 40) + '）',
+    '课程目标/学生背景：' + (clip(course.goal, 260) || '未填写'),
     '课程诊断：' + (clip(course.summary || course.aiOutline?.diagnosis, 300) || '无'),
     '本课位置：第 ' + (position || 1) + ' / ' + (courseLessons.length || 1) + ' 节' + (module ? '，所属模块「' + module.title + '」' : ''),
     '所属模块项目：' + (module?.project ? clip(module.project, 260) : '未提供；请结合学生兴趣设计一个可动手的小任务'),
@@ -326,6 +373,13 @@ export function scenePrompt(ctx = {}) {
     '',
     '【设计要求】',
     '- 这是“现场生成的互动微课”，不是复述原教材，也不是考试。像一对一导师一样：先接住学生的兴趣/项目，再建立直觉，再拆解，再动手。',
+    '- **第一屏必须先回答“为什么学”**：为什么会有这个知识点、不学它会在哪踩坑、学完能用来做什么、在真实项目/学生想做的项目里用在哪。用学生听得懂的大白话，不要一上来抛定义或术语。这些内容写进 why 字段，正文也要自然呼应。',
+    '- 每个术语第一次出现，必须立刻用一句人话解释（可以打比方）；宁可多解释一句，也不要让没基础的人看不懂。',
+    '- 标题不要只写术语，尽量写成学生一眼能懂的问题或场景。例如把“双下划线名称改写”写成“为什么类里的 __x 在类外读不到？”；把“指针与内存”写成“变量住在哪：为什么改一个值会影响另一个？”。',
+    '- 不要照抄原教材的“本课目标/知识点/本课要点”当正文，不要用教案口吻；用你自己的话、具体例子和生活/项目场景重讲。',
+    '- 至少给 2 个具体例子或场景，其中至少 1 个来自学生的兴趣、项目或真实开发场景；说明“不学这个会怎样”。',
+    '- 对抽象知识点（如名称改写、异常捕获、指针、线程、函数），先讲“它解决什么问题”，再讲“它是怎么做的”。',
+    '- 不要堆定义和要点；正文要像在跟学生面对面讲，有起承转合：场景 → 问题 → 直觉 → 机制 → 例子 → 动手 → 带走。',
     '- 必须包含至少 1 个互动块：' + (subjectId === 'math'
       ? '优先用 visual.function，让学生拖动 x 实时看函数值/图像变化（例如 expression 用 x*x、2*x+1、x*x-2*x）。'
       : subjectId === 'programming'
@@ -341,6 +395,7 @@ export function scenePrompt(ctx = {}) {
     '{',
     '  "title": "本课微课标题（可与课时标题不同，但要点明本课核心）",',
     '  "lead": "开场 1–2 句，接住学生兴趣，说明这一课在整个项目里的位置",',
+    '  "why": { "background": "为什么会有这个知识点/不学它会在哪踩坑（2–3 句大白话）", "use": "在真实项目/学生项目里用在哪（1–2 句）", "outcome": "学完这一课能做什么（1 句）" },',
     '  "blocks": [',
     '    { "type": "text", "markdown": "短正文，支持 **粗体** 和短列表" },',
     '    { "type": "callout", "tone": "key|tip|warn", "title": "短标题", "text": "提醒/关键结论" },',

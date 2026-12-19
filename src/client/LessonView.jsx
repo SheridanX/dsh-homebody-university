@@ -4,7 +4,7 @@ import { Icon, SubjectGlyph } from './icons.jsx'
 import { Badge, Button, EmptyState, ProgressBar, ProgressRing, SubjectBadge, cx } from './common.jsx'
 import { courseProgress, getSubject } from '../engine.js'
 import { RichText } from './richText.jsx'
-import { LessonScene } from './LessonTutor.jsx'
+import { LessonScene, buildLocalScene } from './LessonTutor.jsx'
 import { englishVoices, speakText, stopSpeech } from './speech.js'
 import { neuralTtsStatus, playNeural, stopNeural } from './neuralTts.js'
 
@@ -105,6 +105,14 @@ function tutorOutlineText(course, state) {
   }).slice(0, 4500)
 }
 
+function lessonSceneFailure(error) {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/未知接口|404|not found/i.test(message)) {
+    return 'AI 微课接口还没有加载：当前 DSH 还在用旧的 Host 插件。请完全退出 DSH 再重新打开（不是只按 Ctrl+R）。下面是本地快速导读；重启后这一课会由 AI 现场生成。'
+  }
+  return 'AI 微课暂时生成失败（' + message + '），下面是本地快速导读；可以点“重试生成”。'
+}
+
 const TUTOR_QUICK_PROMPTS = [
   '我还是没懂，能换个更简单的例子吗？',
   '这个知识点和我做的项目有什么关系？',
@@ -165,10 +173,11 @@ export function LessonView({ lessonId }) {
     startedAt.current = Date.now()
     if (!lesson || !subject) { setSceneLoading(false); return () => { alive = false } }
     if (!hostMode || !persistence || typeof persistence.lessonScene !== 'function') {
+      setScene(buildLocalScene({ lesson, course, student }))
       setSceneLoading(false)
-      setSceneFallback(true)
-      setSceneMode('static')
-      setSceneWarning('AI 导师需要 DSH 本地服务；当前显示本课教材，学完后仍可打开练习。')
+      setSceneFallback(false)
+      setSceneMode('fallback')
+      setSceneWarning('当前没有连接 DSH Host，先用本地快速导读；连接后可由 AI 现场生成这一课。')
       return () => { alive = false }
     }
     ;(async () => {
@@ -187,15 +196,17 @@ export function LessonView({ lessonId }) {
           setSceneWarning(data.warning || '')
           setSceneFallback(false)
         } else {
-          setSceneFallback(true)
-          setSceneMode('static')
-          setSceneWarning('AI 没有返回微课内容，先显示本课教材。')
+          setScene(buildLocalScene({ lesson, course, student }))
+          setSceneFallback(false)
+          setSceneMode('fallback')
+          setSceneWarning('AI 没有返回微课内容，下面是本地快速导读；可以点“重试生成”。')
         }
       } catch (error) {
         if (!alive) return
-        setSceneFallback(true)
-        setSceneMode('static')
-        setSceneWarning('AI 微课暂时生成失败，先显示本课教材：' + (error instanceof Error ? error.message : String(error)))
+        setScene(buildLocalScene({ lesson, course, student }))
+        setSceneFallback(false)
+        setSceneMode('fallback')
+        setSceneWarning(lessonSceneFailure(error))
       } finally {
         if (alive) setSceneLoading(false)
       }
@@ -279,7 +290,7 @@ export function LessonView({ lessonId }) {
         setChatMessages([])
       }
     } catch (error) {
-      setSceneWarning('重新生成失败：' + (error instanceof Error ? error.message : String(error)))
+      setSceneWarning('重新生成失败：' + lessonSceneFailure(error))
     } finally {
       setRegenerating(false)
     }
@@ -396,7 +407,7 @@ export function LessonView({ lessonId }) {
               <span className="lc-tutor-avatar"><Icon name="spark" size={15} /></span>
               <div>
                 <strong>和导师一起学这一课</strong>
-                <small>{sceneMode === 'ai' ? '根据你的大纲、画像和网络资料现场生成' : '本课教材'} · 左侧先聊懂，右侧练习等你准备好</small>
+                <small>{sceneMode === 'ai' ? '根据你的大纲、画像和网络资料现场生成' : sceneMode === 'fallback' ? '本地快速导读 · AI 微课未连接' : '本课教材'} · 左侧先聊懂，右侧练习等你准备好</small>
               </div>
             </div>
           </div>
@@ -421,15 +432,12 @@ export function LessonView({ lessonId }) {
                       {hostMode && sceneMode === 'fallback' ? <Button size="sm" variant="ghost" icon="refresh" onClick={regenerate} disabled={regenerating}>重试生成</Button> : null}
                     </div>
                   ) : null}
-                </div>
-              </div>
-            ) : null}
-
-            {!sceneLoading && sceneFallback ? (
-              <div className="lc-tutor-message is-tutor">
-                <div className="lc-tutor-message-body">
-                  {sceneWarning ? <div className="lc-tutor-warning"><Icon name="info" size={13} /> <span>{sceneWarning}</span>{hostMode ? <Button size="sm" variant="ghost" icon="refresh" onClick={regenerate} disabled={regenerating}>{regenerating ? '重新设计…' : '重试生成'}</Button> : null}</div> : null}
-                  <div className="lc-tutor-static"><LessonReader lesson={lesson} subject={subject} /></div>
+                  {sceneMode === 'fallback' ? (
+                    <details className="lc-tutor-raw">
+                      <summary>查看原始教材（术语较多，供对照）</summary>
+                      <LessonReader lesson={lesson} subject={subject} />
+                    </details>
+                  ) : null}
                 </div>
               </div>
             ) : null}

@@ -27,11 +27,17 @@ const PUBLIC_USER_AGENT = 'Homebody-University/2.0 (+local DSH plugin)'
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
 const API_VERSION = 1
 const STARTED_AT = new Date().toISOString()
-/** Read lazily so an in-place rebuild reports the version now on disk. */
-function pluginVersion() {
+/**
+ * Capture the version when this Host process boots. Reading package.json on
+ * every request made an un-restarted old Host claim the newly installed
+ * version, which hid the real cause of missing routes. A process can only
+ * run the code it loaded at startup.
+ */
+const LOADED_VERSION = (() => {
   try { return JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8')).version || 'unknown' }
   catch { return 'unknown' }
-}
+})()
+function pluginVersion() { return LOADED_VERSION }
 
 /** Resolve the durable database directory without touching the DSH profile. */
 function databaseRoot() {

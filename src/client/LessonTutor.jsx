@@ -281,6 +281,77 @@ function SceneBlock({ block, onAsk }) {
   return null
 }
 
+function WhyCard({ why }) {
+  if (!why || typeof why !== 'object') return null
+  const rows = [
+    { label: '为什么会有它', text: why.background },
+    { label: '会用在哪', text: why.use },
+    { label: '学完你能', text: why.outcome },
+  ].filter(row => row.text)
+  if (!rows.length) return null
+  return (
+    <div className="lc-scene-why">
+      <div className="lc-scene-why-head"><Icon name="target" size={14} /><strong>先搞清楚：为什么学这一课？</strong></div>
+      {rows.map(row => (
+        <div key={row.label} className="lc-scene-why-row">
+          <span>{row.label}</span>
+          <p>{row.text}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** A local, no-model guide used when the Host is old/unreachable. It still
+ * answers “why / where / what can I do” instead of dumping raw textbook copy. */
+export function buildLocalScene({ lesson, course, student } = {}) {
+  if (!lesson) return null
+  const profile = student?.profile || {}
+  const courseModules = Array.isArray(course?.modules) ? course.modules : []
+  const module = courseModules.find(item => (item.lessonIds || []).includes(lesson.id)) || null
+  const project = module?.project || courseModules.find(item => item.project)?.project || ''
+  const interests = profile.interests || ''
+  const goal = student?.goal || course?.goal || ''
+  const conceptName = lesson.concepts?.[0]?.name || lesson.title
+  const why = {
+    background: [
+      '这一课要解决的是「' + lesson.title + '」背后的实际问题。',
+      project ? '它是项目「' + project + '」里会用到的一块。' : '',
+      interests ? '和你想做的「' + interests + '」有关。' : '',
+      '如果不弄明白，读到相关代码或场景时很容易卡住。',
+    ].filter(Boolean).join(''),
+    use: project
+      ? '学完以后，你会把它用在「' + project + '」里；不只是考试题。'
+      : '学完以后，你会在真实项目或下一节课里用到它。',
+    outcome: '学完这一课，你能用自己的话解释「' + conceptName + '」，知道它在什么场景下会用到，并能动手试一次。',
+  }
+  const blocks = []
+  const concepts = Array.isArray(lesson.concepts) ? lesson.concepts.slice(0, 4) : []
+  for (const concept of concepts) {
+    if (concept.summary) blocks.push({ type: 'text', markdown: '**' + (concept.name || '概念') + '**\n' + concept.summary })
+    if (concept.example) blocks.push({ type: 'callout', tone: 'key', title: '例子', text: concept.example })
+  }
+  const points = Array.isArray(lesson.keyPoints) ? lesson.keyPoints.filter(Boolean).slice(0, 5) : []
+  if (points.length) blocks.push({ type: 'callout', tone: 'tip', title: '本课要点', text: points.map(point => '• ' + point).join('\n') })
+  const practice = Array.isArray(lesson.practice) ? lesson.practice : []
+  const mcq = practice.find(item => item && (item.type === 'mcq' || (Array.isArray(item.options) && item.options.length >= 2)))
+  if (mcq && Array.isArray(mcq.options) && mcq.options.length >= 2) {
+    let answer = mcq.options.findIndex(option => String(option) === String(mcq.answer))
+    if (answer < 0 && Number.isInteger(Number(mcq.answer))) answer = Number(mcq.answer)
+    if (answer < 0 || answer >= mcq.options.length) answer = 0
+    blocks.push({ type: 'check', question: mcq.prompt || '试试这一题', options: mcq.options.slice(0, 5), answer, explain: mcq.explain || mcq.answer || '' })
+  }
+  if (!blocks.length) blocks.push({ type: 'text', markdown: lesson.goal || '先看这一课的目标和知识点。' })
+  return {
+    title: lesson.title || '这一课',
+    lead: '先别急着背术语。这一课我们先把“为什么需要它、你能拿它做什么”说清楚，再看具体例子。',
+    why,
+    blocks,
+    takeaways: points.slice(0, 4),
+    next: '',
+  }
+}
+
 export function LessonScene({ scene, onAsk, onRegenerate, regenerating = false }) {
   if (!scene || typeof scene !== 'object') return null
   const blocks = Array.isArray(scene.blocks) ? scene.blocks : []
@@ -294,6 +365,7 @@ export function LessonScene({ scene, onAsk, onRegenerate, regenerating = false }
         </div>
         {onRegenerate ? <Button size="sm" variant="ghost" icon="refresh" onClick={onRegenerate} disabled={regenerating}>{regenerating ? '重新设计…' : '换一种讲法'}</Button> : null}
       </div>
+      <WhyCard why={scene.why} />
       <div className="lc-tutor-blocks">
         {blocks.map((block, index) => <SceneBlock key={index} block={block} onAsk={onAsk} />)}
       </div>

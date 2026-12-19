@@ -51,6 +51,7 @@ test('normalizeScene forces an interactive block and appends sources', () => {
   assert.ok(scene.blocks.some(block => block.type === 'sources' && block.items[0].url === 'https://example.com/a'))
   assert.equal(scene.title, 'x')
   assert.equal(scene.lead, 'y')
+  assert.ok(scene.why && scene.why.background && scene.why.use && scene.why.outcome, 'every scene answers why / where / what you can do')
 })
 
 test('normalizeScene adds a practice check when the model gives no interaction', () => {
@@ -65,6 +66,15 @@ test('fallbackScene builds readable blocks without a model', () => {
   assert.equal(scene.title, lesson.title)
   assert.ok(scene.blocks.some(block => block.type === 'text'))
   assert.ok(scene.blocks.some(block => block.type === 'check'))
+  assert.match(scene.why.use, /函数小计算器/)
+})
+
+test('scene prompt requires a human why/background and plain-language explanation', () => {
+  const prompt = tutorTesting.scenePrompt({ lesson, course, student, subjectId: 'math', sources: [], state: { lessons: [lesson] } })
+  assert.match(prompt, /为什么学/)
+  assert.match(prompt, /"why"/)
+  assert.match(prompt, /术语第一次出现/)
+  assert.match(prompt, /不要照抄原教材/)
 })
 
 test('tutor service generates a scene with web sources and falls back on model failure', async () => {

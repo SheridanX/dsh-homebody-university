@@ -368,4 +368,13 @@ export const LESSON_CSS = String.raw`/* Lesson workspace */
 .lc-tutor-scene-foot .lc-text-link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; color: var(--dsw-alias-link); font-size: 9.5px; cursor: pointer; }
 @keyframes lc-tutor-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .lc-tutor-message { animation: lc-tutor-rise .22s ease both; }
+.lc-scene-why { margin: 0 0 12px; padding: 11px 13px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, var(--dsw-alias-border-l2)); border-radius: 12px; background: linear-gradient(160deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, var(--dsw-alias-bg-base)), var(--dsw-alias-bg-base)); }
+.lc-scene-why-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: var(--dsw-alias-state-business-primary); font-size: 10px; }
+.lc-scene-why-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; padding: 5px 0; border-top: 1px dashed var(--dsw-alias-border-l1); }
+.lc-scene-why-row:first-of-type { border-top: 0; }
+.lc-scene-why-row span { color: var(--dsw-alias-label-tertiary); font-size: 9px; padding-top: 2px; }
+.lc-scene-why-row p { margin: 0; font-size: 10.8px; line-height: 1.7; color: var(--dsw-alias-label-primary); }
+.lc-tutor-raw { margin-top: 12px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: 10px; padding: 8px 10px; }
+.lc-tutor-raw summary { cursor: pointer; color: var(--dsw-alias-label-tertiary); font-size: 9.5px; }
+.lc-tutor-raw .lc-reader { margin-top: 8px; }
 `
